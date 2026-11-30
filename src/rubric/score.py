@@ -321,7 +321,25 @@ def _instances(doc, c, by_id, public_record, evidence, warned, cited=None):
         if isinstance(a, dict) and a.get("check") == "unchecked":
             out.append(("unchecked_assumption", aid, CHECKS["unchecked_assumption"]["cost_each"], [cid],
                         {"id": aid, "statement": a.get("statement", "")}))
-    return out
+    return _explained_flags(out, c, doc)
+
+
+def _explained_flags(out, c, doc):
+    """§3.2 (0.8): a limitation that affects the claim and names the plan whose flags it has explains them; the
+    claim pays the larger of the flags and that limitation, not both."""
+    flags = [i for i in out if i[0] == "plan_flags"]
+    plan = _dict(c.get("test")).get("lab_plan") or _dict(c.get("estimate")).get("lab_plan")
+    if not flags or not isinstance(plan, str) or not plan:
+        return out
+    named = re.compile(r"\b" + re.escape(plan.split(".")[0]) + r"(?:\.R\d+)?\b")
+    statements = {lim.get("id"): lim.get("statement") for lim in _list(doc.get("limitations")) if isinstance(lim, dict)}
+    explaining = [i for i in out if i[0] == "limitation" and isinstance(statements.get(i[1]), str)
+                  and named.search(statements[i[1]])]
+    if not explaining:
+        return out
+    lim = max(explaining, key=lambda i: i[2])
+    drop = flags[0] if flags[0][2] < lim[2] else lim
+    return [i for i in out if i is not drop]
 
 
 def _restated(lim, warned):
