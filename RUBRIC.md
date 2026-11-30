@@ -1,4 +1,4 @@
-# EntryLib scoring rubric, v0.7
+# EntryLib scoring rubric, v0.8
 
 How EntryLib scores the claimsets it publishes. This document is normative: the scorer (`src/rubric/`) implements it, and the costs in `src/rubric/rubric.json` are the ones stated here. Every score records the rubric version it was computed under.
 
@@ -90,7 +90,7 @@ A claim is **planned** when its `planning` is `confirmatory`, `confirmatory_with
   Together they cost at most what `exploratory_principal` would. A review whose protocol was recorded before its searches, with no flag, costs nothing here.
 - `plan_anchor`: a planned claim whose `planned_at_anchor` is `git_remote` costs 2; `none` (or absent) costs 10. `platform`, `rfc3161` and `registry` cost nothing.
 - `plan_deviations`: `planning: confirmatory_with_deviations` costs 5. The deviations themselves are limitations (§3.5).
-- `plan_flags`: each flag in the claim's `test.flags` or `estimate.flags` (set by the lab record, e.g. `code_changed_after_plan`, `diagnostic_missing`) costs 5; several are repeated problems (§3.6): 5, then 2, then 1 for each further flag.
+- `plan_flags`: each flag in the claim's `test.flags` or `estimate.flags` (set by the lab record, e.g. `code_changed_after_plan`, `diagnostic_missing`) costs 5; several are repeated problems (§3.6): 5, then 2, then 1 for each further flag. A limitation that affects the claim and names, in its statement, the plan the flags come from (the test's or estimate's `lab_plan`, such as `PL4` or `PL4.R2`) explains them: the claim pays the larger of the flags and that limitation, not both (from 0.8). Explaining a flag therefore never costs more than leaving it unexplained; only rerunning the test as planned removes it.
 
 ### 3.3 Checkable
 
@@ -196,6 +196,7 @@ A novelty number, from a literature search, comes with the reviewer (issue #1).
 
 A change of a cost, a band, a check or a rule is a new version of this rubric, listed below with what changed. Provisional scores are recomputed under the current version.
 
+- **0.8** (2026-11): a limitation that names the plan whose flags a claim has explains them, and the claim pays the larger of the two, not both (§3.2). From a study whose limitation explaining its plans' flags, as the advice for `plan_flags` asked, lowered its score by 3 points: the flags kept their cost and the limitation added its own.
 - **0.7** (2026-11): `no_references` (§3.4): a principal claim of a paper that cites no work costs 5, unless it already pays `no_prior_work`. From a simulation study whose claims related only to another claimset's and whose paper cited nothing; its score did not show it.
 - **0.6**, names only (package 0.6.1, 2026-11-16): the score is called **Support**, where it was called reliability, and the group of checks of §3.1 is shown as Evidence. No cost, band, check or rule changed, so the rubric version stays 0.6 and no score moves.
 - **0.6** (2026-11): the novelty label `synthesis` of claimset v0.43, for claims that state what the works they cite establish. A synthesis costs nothing under `no_prior_work` (§3.4), since it rests on cited work, and citing a published claim acknowledges a close match with it (§6).

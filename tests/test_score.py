@@ -99,6 +99,30 @@ class TestChecks(unittest.TestCase):
         r = rubric.score(doc(claim(test={"flags": ["code_changed_after_plan", "a", "b"]}, **causal)))
         self.assertEqual(problems(r)["plan_flags"], 8)                     # repeated: 5 + 2 + 1
 
+    def test_a_limitation_that_explains_flags_is_not_added_to_them(self):
+        """§3.2 (0.8): a limitation naming the flagged plan costs the larger of it and the flags, not both."""
+        flagged = {"type": "causal", "test": {"lab_plan": "PL4", "flags": ["code_changed_after_plan", "a"]}}
+
+        def cost(statement, impact="could_bias_magnitude", mitigation="none", plan=None):
+            c = copy.deepcopy(claim(**flagged))
+            if plan:
+                c["test"]["lab_plan"] = plan
+            lim = {"id": "L1", "statement": statement, "impact": impact, "mitigation": mitigation, "affects": ["C1"]}
+            return problems(rubric.score(doc(c, limitations=[lim])))
+
+        alone = problems(rubric.score(doc(claim(**flagged))))
+        self.assertEqual(alone["plan_flags"], 7)                                    # 5 + 2
+        explained = cost("Plan PL4's script was written after the data were captured.")
+        self.assertEqual((explained.get("plan_flags"), explained.get("limitation")), (7, None))   # 6 < 7: flags kept
+        worse = cost("Plan PL4's script was written after the data.", impact="could_reverse")
+        self.assertEqual((worse.get("plan_flags"), worse.get("limitation")), (None, 10))           # 10 > 7: limitation
+        revised = cost("Under PL4 the script changed.", plan="PL4.R2")
+        self.assertNotIn("limitation", revised)                                     # PL4 names PL4.R2's plan
+        unnamed = cost("The script was written after the data were captured.")
+        self.assertEqual((unnamed["plan_flags"], unnamed["limitation"]), (7, 6))   # names no plan: both
+        other = cost("Plan PL40 differs.")
+        self.assertIn("limitation", other)                                          # PL40 is not PL4
+
     def test_a_planned_estimate_is_planned(self):
         """§3.2 (0.4): a planned estimate costs nothing for being exploratory; its anchor and flags cost as a test's."""
         est = {"planning": "planned_estimate", "estimate": {"estimands": {"m": {"variable": "MASE"}}, "lab_plan": "PL1"}}
