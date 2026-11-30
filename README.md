@@ -16,12 +16,13 @@ and what would raise it.
   claim. A claim starts at 100 and loses points for each problem the checks find in it and in the claims it rests on:
   support that cannot be checked, a test not planned before it ran, a missing scope, limitations still open, and so
   on. Each claim has a band (high 80 and over, medium 60 to 79, low under 60) and five dots, one per group of checks
-  (support, plan, checkable, context, open problems). The paper's score is the mean of its principal claims, shown
+  (evidence, plan, checkable, context, open problems). The paper's score is the mean of its principal claims, shown
   with its lowest one.
-- **Novelty**, as a label: the authors' own (no prior work found, extension, replication, refutation), with a check
+- **Novelty**, as a label: the authors' own (no prior work found, extension, replication, refutation, synthesis), with a check
   for close matches among the claims already published on EntryLib that the claimset does not acknowledge.
 
-The scores rest only on the claimset file (and, for novelty, on the published claims they are compared with). They
+The scores rest only on the claimset file, the claimset validator's warnings for it, the EntryLib scores of the
+published claims it cites, and, for novelty, the published claims it is compared with. They
 check the record, not the science: a band says how well the record supports a claim, never whether the claim is true.
 
 The rules, with every check and its cost: [RUBRIC.md](https://github.com/entrylib/rubric/blob/main/RUBRIC.md),
@@ -70,8 +71,9 @@ print(rubric.report(scores))                         # every problem, what it co
 
 A change to a cost, a band, a check or a rule is a new rubric version: `RUBRIC.md` first, then
 `src/rubric/rubric.json` and the scorer, then the tests ([AGENTS.md](https://github.com/entrylib/rubric/blob/main/AGENTS.md)).
-Planned: an AI reviewer ([#1](https://github.com/entrylib/rubric/issues/1)) and reproduction from artefacts
-([#2](https://github.com/entrylib/rubric/issues/2)).
+Planned: an AI reviewer ([#1](https://github.com/entrylib/rubric/issues/1)), reproduction from artefacts
+([#2](https://github.com/entrylib/rubric/issues/2)), and calibrating the bands and costs against independent
+judgement ([#6](https://github.com/entrylib/rubric/issues/6)).
 
 ## Licence
 
