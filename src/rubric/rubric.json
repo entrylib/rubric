@@ -1,5 +1,5 @@
 {
-  "version": "0.8",
+  "version": "0.9",
   "bands": [
     {"name": "high", "label": "High", "min": 80},
     {"name": "medium", "label": "Medium", "min": 60},
@@ -35,6 +35,17 @@
       "costs": {"with_public_record": 3, "without_public_record": 5},
       "text": "A principal claim reported without a plan recorded beforehand{record}",
       "fix": "Plan the measurement in the lab record or a registration before running it, or publish the lab record that shows every run."
+    },
+    "planning_unstated": {
+      "group": "plan", "count": "kind",
+      "text": "A principal claim that does not state how it was planned, read as exploratory{record}",
+      "fix": "State the claim's planning: confirmatory, confirmatory_with_deviations, planned_estimate or exploratory (claimset v0.46, rule 110)."
+    },
+    "exploratory_designed": {
+      "group": "plan", "count": "kind",
+      "costs": {"inference": 2, "other": 0},
+      "text": "{type} claim read from a designed exploration, not tested; the lab record shows every run",
+      "fix": "Test the hypothesis it suggests under a confirmatory plan, on data the exploration did not use."
     },
     "review_search": {
       "group": "plan", "count": "kind",

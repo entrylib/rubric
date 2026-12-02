@@ -90,6 +90,42 @@ class TestChecks(unittest.TestCase):
                                                                                verification="peer_checked")):
             self.assertNotIn("exploratory_principal", problems(rubric.score(doc(quiet))))
 
+    def test_planning_unstated(self):
+        """§3.2 (0.9): a principal claim without planning is shown as such, at the cost it would pay as exploratory."""
+        for t, record, cost in (("causal", False, 15), ("causal", True, 5), ("descriptive", False, 5),
+                                ("descriptive", True, 3)):
+            c = claim(type=t)
+            del c["planning"]
+            r = rubric.score(doc(c, public_record=record))
+            self.assertEqual(problems(r), dict(problems(r), planning_unstated=cost), (t, record))
+            self.assertNotIn("exploratory_inference", problems(r))
+            self.assertNotIn("exploratory_principal", problems(r))
+            stated = rubric.score(doc(claim(type=t, planning="exploratory"), public_record=record))
+            self.assertEqual(r["claims"]["C1"]["score"], stated["claims"]["C1"]["score"])   # stating it costs no more
+        r = rubric.score(doc(c))
+        self.assertIn("does not state how it was planned", r["problems"][r["claims"]["C1"]["problems"][0]]["text"])
+        supporting = claim(type="causal", role="supporting")
+        del supporting["planning"]
+        self.assertNotIn("planning_unstated", problems(rubric.score(doc(supporting))))
+        self.assertEqual(problems(rubric.score(doc(supporting)))["exploratory_inference"], 15)
+
+    def test_exploratory_designed(self):
+        """§3.2 (0.9): an exploration designed by a plan recorded before its runs, with a public lab record."""
+        designed = {"planning": "exploratory", "exploration": {"lab_plan": "PL2"}, "planned_at_anchor": "platform"}
+        r = rubric.score(doc(claim(type="causal", **designed), public_record=True))
+        self.assertEqual(problems(r), {"exploratory_designed": 2})
+        self.assertIn("A causal claim read from a designed exploration", r["problems"]["P1"]["text"])
+        r = rubric.score(doc(claim(type="descriptive", **designed), public_record=True))
+        self.assertEqual(problems(r), {})
+        for t, cost in (("causal", 4), ("descriptive", 2)):              # its plan's anchor counts as a plan's
+            r = rubric.score(doc(claim(type=t, **dict(designed, planned_at_anchor="git_remote")), public_record=True))
+            self.assertEqual(sum(problems(r).values()), cost, t)
+        for t, cost in (("causal", 5), ("descriptive", 3)):              # never more than without the design
+            r = rubric.score(doc(claim(type=t, **dict(designed, planned_at_anchor="none")), public_record=True))
+            self.assertEqual(sum(problems(r).values()), cost, t)
+        r = rubric.score(doc(claim(type="causal", **designed)))           # without a public record it changes nothing
+        self.assertEqual(problems(r), {"exploratory_inference": 15})
+
     def test_plan(self):
         causal = {"type": "causal"}                                       # unplanned it would cost 15: no cut
         self.assertEqual(problems(rubric.score(doc(claim(planned_at_anchor="git_remote"))))["plan_anchor"], 2)
