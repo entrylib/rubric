@@ -248,18 +248,25 @@ def _instances(doc, c, by_id, public_record, evidence, warned, cited=None):
 
     planning = c.get("planning")
     record = "; the lab record shows every run" if public_record else ""
-    if planning in (None, "exploratory"):
-        t = c.get("type")
+    t = c.get("type")
+    a_type = ("An " if t[0] in "aeiou" else "A ") + t if isinstance(t, str) and t else "A"
+    designed = planning == "exploratory" and public_record and isinstance(c.get("exploration"), dict)   # 0.9
+    if planning in (None, "exploratory") and not designed:
         cost = _unplanned_cost(c, public_record)
-        if t in INFERENTIAL:
-            out.append(("exploratory_inference", cid, cost, [cid],
-                        {"type": ("An " if t[0] in "aeiou" else "A ") + t, "record": record}))
-        elif cost and "review" in _dict(c.get("ext")):
+        if cost and "review" in _dict(c.get("ext")) and t not in INFERENTIAL:
             out += _capped(_review_search(doc, cid, public_record), cost)
+        elif cost and planning is None and c.get("role") == "principal":                      # 0.9
+            out.append(("planning_unstated", cid, cost, [cid], {"record": record}))
+        elif t in INFERENTIAL:
+            out.append(("exploratory_inference", cid, cost, [cid], {"type": a_type, "record": record}))
         elif cost:
             out.append(("exploratory_principal", cid, cost, [cid], {"type": t or "", "record": record}))
     plan = []
-    if planning in PLANNED:
+    if designed:
+        cost = CHECKS["exploratory_designed"]["costs"]["inference" if t in INFERENTIAL else "other"]
+        if cost:
+            plan.append(("exploratory_designed", cid, cost, [cid], {"type": a_type}))
+    if planning in PLANNED or designed:
         anchor = c.get("planned_at_anchor")
         costs = CHECKS["plan_anchor"]["costs"]
         if anchor == "git_remote" or anchor in (None, "none"):
@@ -274,7 +281,7 @@ def _instances(doc, c, by_id, public_record, evidence, warned, cited=None):
         ch = CHECKS["plan_flags"]
         plan.append(("plan_flags", cid, sum(repeated([ch["cost_each"]] * len(flags))), [cid],
                      {"flags": ", ".join(f.replace("_", " ") for f in flags)}))
-    out += _capped(plan, _unplanned_cost(c, public_record)) if planning in PLANNED else plan
+    out += _capped(plan, _unplanned_cost(c, public_record)) if planning in PLANNED or designed else plan
 
     level = c.get("verifiability")
     if level in CHECKS["verifiability"]["costs"]:
