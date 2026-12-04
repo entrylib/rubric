@@ -93,7 +93,7 @@
     },
     "no_references": {
       "group": "context", "count": "kind", "costs": {"missing": 5},
-      "text": "The paper cites no work",
+      "text": "The claimset cites no work",
       "fix": "Cite in references the works the claim builds on, tests or departs from, and point to each from the relation, support or definition that uses it; when it tests a claimset, start from the works that claimset cites."
     },
     "numbers_without_results": {

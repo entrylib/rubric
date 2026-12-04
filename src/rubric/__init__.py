@@ -1,8 +1,8 @@
-"""EntryLib's scoring rubric (RUBRIC.md): Support scores of a claimset's claims and of the paper, computed by rules
-from the published claimset file, and the novelty close-match check.
+"""EntryLib's scoring rubric (RUBRIC.md): Support scores of a claimset's claims and of the claimset, computed by
+rules from the claimset file, and the novelty close-match check.
 
     score(doc, warnings=None, cited=None)
-                                  -> the scores of a claimset: claims, paper, problems (see score.py); warnings
+                                  -> the scores of a claimset: claims, claimset, problems (see score.py); warnings
                                      are the claimset validator's for the file (its validation report), cited the
                                      scores on EntryLib of the published claims it cites ({global claim ID: score})
     assess(doc, find=None, warnings=None, cited=None)

@@ -7,17 +7,18 @@
 [![Python versions](https://img.shields.io/pypi/pyversions/entrylib-rubric)](https://pypi.org/project/entrylib-rubric/)
 
 How [EntryLib](https://entrylib.org) scores the [claimsets](https://github.com/entrylib/claimset) it publishes, as
-public rules and the code that applies them. Anyone can compute the same scores, see why a claimset scored as it did,
+public rules and the code that applies them. A claimset is the open format of a study's claims and evidence;
+once it passes validation and its guarantor confirms it, EntryLib publishes it as an entry. Anyone can compute the same scores, see why a claimset scored as it did,
 and what would raise it.
 
 ## What it scores
 
-- **Support**, from 0 to 100, for every claim and for the paper: how far the claimset's own record supports each
+- **Support**, from 0 to 100, for every claim and for the whole claimset: how far the claimset's own record supports each
   claim. A claim starts at 100 and loses points for each problem the checks find in it and in the claims it rests on:
   support that cannot be checked, a test not planned before it ran, a missing scope, limitations still open, and so
   on. Each claim has a band (high 80 and over, medium 60 to 79, low under 60) and five dots, one per group of checks
-  (evidence, plan, checkable, context, open problems). The paper's score is the mean of its principal claims, shown
-  with its lowest one.
+  (evidence, plan, checkable, context, open problems). The claimset's score is the mean of its principal claims,
+  shown with its lowest one; once the claimset is published as an entry, it is the entry's score.
 - **Novelty**, as a label: the authors' own (no prior work found, extension, replication, refutation, synthesis), with a check
   for close matches among the claims already published on EntryLib that the claimset does not acknowledge.
 
@@ -42,8 +43,8 @@ Before submitting a claimset, score it as it would be scored once published, wit
 [claimset](https://pypi.org/project/claimset/) command-line tool:
 
 ```bash
-claimset score paper.claimset.json              # Support, and every issue with what would fix it
-claimset score paper.claimset.json --novelty    # with the close-match check against EntryLib
+claimset score study.claimset.json              # Support, and every issue with what would fix it
+claimset score study.claimset.json --novelty    # with the close-match check against EntryLib
 ```
 
 From Python:
@@ -52,9 +53,9 @@ From Python:
 import json
 import rubric
 
-doc = json.load(open("paper.claimset.json"))
+doc = json.load(open("study.claimset.json"))
 scores = rubric.score(doc)
-scores["paper"]["score"], scores["paper"]["band"]   # 85, 'high'
+scores["claimset"]["score"], scores["claimset"]["band"]   # 85, 'high'
 scores["claims"]["C1"]["dots"]                       # {'support': 'green', 'plan': 'green', ...}
 print(rubric.report(scores))                         # every problem, what it costs and what would remove it
 ```

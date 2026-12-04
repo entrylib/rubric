@@ -87,9 +87,9 @@ def assess(doc, find=None, warnings=None, cited=None):
     supplied by the caller: the portal's search, or EntryLib's public search); `checked` says whether it was. Without
     `find` nothing is compared and every `checked` is false. `warnings` are the claimset validator's, and `cited` the
     scores of the published claims the file cites, as for score()."""
-    from .score import score
+    from .score import entry_of, score
     result = score(doc, warnings, cited)
-    concept = (doc.get("paper") or {}).get("id") if isinstance(doc.get("paper"), dict) else None
+    concept = entry_of(doc).get("id")
     novelty_of = {}
     for c in doc.get("claims") or []:
         if not isinstance(c, dict) or c.get("id") not in result["claims"] or not c.get("novelty"):

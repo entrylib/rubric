@@ -41,16 +41,16 @@ def report(scores, biggest_n=0, name="Support"):
     """The report of RUBRIC.md §4.3, as text ending in a newline. `name`: what the score is called, for a site that
     shows it under another name (§4.3)."""
     out = []
-    paper = scores.get("paper")
-    if paper and "lowest_score" in paper:                       # rubric 0.3: the mean, with the lowest shown
-        n = len(paper.get("principal") or [])
-        out.append(f"PAPER: {name} {paper['score']} ({paper['band']}), the mean of its {n} principal claim"
-                   f"{'s' if n != 1 else ''}; the lowest is {paper['lowest']} at {paper['lowest_score']}.")
-    elif paper:
-        out.append(f"PAPER: {name} {paper['score']} ({paper['band']}), the score of its lowest principal claim, "
-                   f"{paper['lowest']}. Raising the lowest principal claim raises the paper.")
+    whole = scores.get("claimset")
+    if whole and "lowest_score" in whole:                       # rubric 0.3: the mean, with the lowest shown
+        n = len(whole.get("principal") or [])
+        out.append(f"CLAIMSET: {name} {whole['score']} ({whole['band']}), the mean of its {n} principal claim"
+                   f"{'s' if n != 1 else ''}; the lowest is {whole['lowest']} at {whole['lowest_score']}.")
+    elif whole:
+        out.append(f"CLAIMSET: {name} {whole['score']} ({whole['band']}), the score of its lowest principal claim, "
+                   f"{whole['lowest']}. Raising the lowest principal claim raises the claimset.")
     else:
-        out.append("PAPER: no score (no principal claim is scored).")
+        out.append("CLAIMSET: no score (no principal claim is scored).")
     out.append("")
     top = biggest(scores, biggest_n) if biggest_n else []
     if top:

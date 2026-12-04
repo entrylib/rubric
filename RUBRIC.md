@@ -6,12 +6,14 @@ How EntryLib scores the claimsets it publishes. This document is normative: the 
 
 Two things, kept apart:
 
-- **Support**, the main score: how far the claimset's own record supports each claim. A number from 0 to 100 for every claim that is not an assumption, and one for the paper.
+- **Support**, the main score: how far the claimset's own record supports each claim. A number from 0 to 100 for every claim that is not an assumption, and one for the claimset as a whole.
 - **Novelty**, secondary: what a claim adds to earlier work. In this version a label, not a number (§6).
 
 A claim's Support and its novelty do not affect each other. A careful replication can be well supported and not new.
 
 The score is written **Support**, with a capital. In code type, `support` is the claimset's own field for what a claim rests on (claimset §3.3), which the checks read. Until 0.6.1 this document called the score *reliability*; the scores and their rules are the same.
+
+Field paths are written as in claimset v0.47, whose `study` object holds what a file says of its study (`study.exploration`, `study.ext`) and whose `entry` object its identity once published (`entry.id`); in files of claimset v0.46 and earlier, the same fields are in the `paper` object, and the rubric reads them there.
 
 In this version every score is computed by rules from the published claimset file and, where given, the warnings of the claimset validator published with it (its validation report): warning 17 (§3.4) and warning 46 (§3.5); and, from 0.5, the scores on EntryLib of the published claims the file cites, which the site supplies (§3.1). The rules check the record, not the science: whether a claim follows from its evidence, whether its scope is narrower than the data, and what the authors did not declare are left to a reviewer (planned: issue #1). The page says so, and scores may change as the rubric and reviews develop.
 
@@ -25,7 +27,7 @@ Assumption claims (whose only support kind is `assumption`, claimset §3.8) are 
 
 Every problem names its check, the objects it concerns and what would remove it. Nothing else lowers a score.
 
-**Kinds of work.** The rubric has no switch for the kind of work a paper declares. Each check reads what a claim's own record holds: an experiment's claims cite results, a proof's claim its proof, a review's claims the works they summarise. A kind of work whose record the core format cannot hold records it in an extension of the claimset format (claimset §2.7), and the checks read that extension's fields where a claim has them (§3.1, §3.2: the `review` extension). Declaring an extension without its record changes nothing: such a claim costs what the core alone would.
+**Kinds of work.** The rubric has no switch for the kind of work a claimset declares. Each check reads what a claim's own record holds: an experiment's claims cite results, a proof's claim its proof, a review's claims the works they summarise. A kind of work whose record the core format cannot hold records it in an extension of the claimset format (claimset §2.7), and the checks read that extension's fields where a claim has them (§3.1, §3.2: the `review` extension). Declaring an extension without its record changes nothing: such a claim costs what the core alone would.
 
 ## 3. The checks
 
@@ -72,7 +74,7 @@ An `empirical_quant`, `empirical_obs` or `simulation` support entry **cites the 
 - 15 when the work was read in full and no extract is given: the authors' account that they read it, without the passage.
 - 20 otherwise: a work read in its abstract (`abstract`) or through others' accounts (`secondary`), or one whose reading is not said. Saying how a work was read never costs more than not saying it.
 
-**A cited claim published on EntryLib** (from 0.5). Where the cited work has a claimset, a `cited` support entry may name the claim itself by its global ID (`id_type: claimset`, `entrylib:2026.000014@v2#C3`), directly or through its reference. The site supplies that claim's score on EntryLib (as published, under the current rubric), and the entry costs 100 minus it, never more than citing the work alone (20), and never more than the other rows give it: citing the exact claim a finding rests on never costs more than citing its paper. A claim not found on EntryLib, or scored without the site (`claimset score` without `--cited`), costs as any `cited` entry.
+**A cited claim published on EntryLib** (from 0.5). Where the cited work has a claimset, a `cited` support entry may name the claim itself by its global ID (`id_type: claimset`, `entrylib:2026.000014@v2#C3`), directly or through its reference. The site supplies that claim's score on EntryLib (as published, under the current rubric), and the entry costs 100 minus it, never more than citing the work alone (20), and never more than the other rows give it: citing the exact claim a finding rests on never costs more than citing the work it comes from. A claim not found on EntryLib, or scored without the site (`claimset score` without `--cited`), costs as any `cited` entry.
 
 An argument from claims the file scores costs less than an argument alone: the premises' problems reach the claim anyway (§2), so it is not charged twice for them.
 
@@ -80,14 +82,14 @@ An argument from claims the file scores costs less than an argument alone: the p
 
 A claim is **planned** when its `planning` is `confirmatory`, `confirmatory_with_deviations` or `planned_estimate` (a value whose estimation a plan fixed in advance, claimset v0.42 §3.3.3); it then costs nothing for being exploratory. A plan never costs more than no plan. Every planned test or estimate scores at least as high as the same claim unplanned, so the problems of a claim's plan together (`plan_anchor`, `plan_deviations`, `plan_flags`) cost at most what the same claim would cost unplanned; beyond that they are cut, the costliest kept first.
 
-- `exploratory_inference`: a claim of type `associational`, `causal`, `mechanistic` or `predictive` whose `planning` is `exploratory` (or absent, when the claim is not principal). What lowers its Support is selection a reader cannot see: a result picked from many tries. Cost 5 when the paper's lab record (`paper.exploration.lab_record`) is public, so every run can be seen; 15 otherwise.
-- `exploratory_principal`: a principal claim of any other type except `formal` whose `planning` is `exploratory`. Which measurements a paper reports first is a selection too, smaller than an inference's. Cost 3 when the lab record is public; 5 otherwise. Claims that are not principal cost nothing for being exploratory: a measurement that supports another claim is not a finding of its own.
+- `exploratory_inference`: a claim of type `associational`, `causal`, `mechanistic` or `predictive` whose `planning` is `exploratory` (or absent, when the claim is not principal). What lowers its Support is selection a reader cannot see: a result picked from many tries. Cost 5 when the claimset's lab record (`study.exploration.lab_record`) is public, so every run can be seen; 15 otherwise.
+- `exploratory_principal`: a principal claim of any other type except `formal` whose `planning` is `exploratory`. Which measurements a claimset reports first is a selection too, smaller than an inference's. Cost 3 when the lab record is public; 5 otherwise. Claims that are not principal cost nothing for being exploratory: a measurement that supports another claim is not a finding of its own.
 - `planning_unstated` (from 0.9): a principal claim with no `planning` (claimset v0.46 requires it of every principal claim, rule 110; older files may lack it). It is read as exploratory and costs what `exploratory_inference` or `exploratory_principal` would, in their place, so that stating `exploratory` never costs more than stating nothing; the issue says the planning is not stated, so a reader does not take the claim for one its authors called exploratory. A review claim pays `review_search` instead, as below.
-- `exploratory_designed` (from 0.9): an exploratory claim that names the plan of its exploration (`exploration`, a lab-record plan of kind `exploratory` or a registration, claimset v0.46 §3.3.3), when the paper's lab record is public. The plan was recorded before the runs and every run can be seen, so a reader sees all the tries the claim was picked from. It pays this check instead of `exploratory_inference` or `exploratory_principal`: an inference costs 2 (it still suggests a hypothesis and tests none); a claim of any other type costs nothing. Its plan then counts as a planned claim's: `plan_anchor` applies to its `planned_at_anchor`, and together they cost at most what the claim would cost without the design (5 or 3). Without a public lab record the design cannot be seen, and the claim costs what it would without it.
+- `exploratory_designed` (from 0.9): an exploratory claim that names the plan of its exploration (`exploration`, a lab-record plan of kind `exploratory` or a registration, claimset v0.46 §3.3.3), when the claimset's lab record is public. The plan was recorded before the runs and every run can be seen, so a reader sees all the tries the claim was picked from. It pays this check instead of `exploratory_inference` or `exploratory_principal`: an inference costs 2 (it still suggests a hypothesis and tests none); a claim of any other type costs nothing. Its plan then counts as a planned claim's: `plan_anchor` applies to its `planned_at_anchor`, and together they cost at most what the claim would cost without the design (5 or 3). Without a public lab record the design cannot be seen, and the claim costs what it would without it.
 - `review_search` (from 0.5): a review's plan is its search. A principal claim with a `review` block (claimset extension `review`, §1.2) and no plan pays this check instead of `exploratory_principal`, never more:
-  - the paper records no search (`paper.ext.review.searches`): the claims were confirmed against works the authors knew, a selection a reader cannot see. Cost 3 when the lab record is public, 5 otherwise, as `exploratory_principal`.
-  - the paper records searches but no protocol (`paper.ext.review.protocol`): 2.
-  - each flag of `paper.ext.review.flags` (`searched_before_protocol`, `protocol_changed_after_search`) costs 2; several are repeated problems (§3.6).
+  - the claimset records no search (`study.ext.review.searches`): the claims were confirmed against works the authors knew, a selection a reader cannot see. Cost 3 when the lab record is public, 5 otherwise, as `exploratory_principal`.
+  - the claimset records searches but no protocol (`study.ext.review.protocol`): 2.
+  - each flag of `study.ext.review.flags` (`searched_before_protocol`, `protocol_changed_after_search`) costs 2; several are repeated problems (§3.6).
 
   Together they cost at most what `exploratory_principal` would. A review whose protocol was recorded before its searches, with no flag, costs nothing here.
 - `plan_anchor`: a planned claim, or a designed exploration (from 0.9), whose `planned_at_anchor` is `git_remote` costs 2; `none` (or absent) costs 10. `platform`, `rfc3161` and `registry` cost nothing.
@@ -102,8 +104,8 @@ A claim is **planned** when its `planning` is `confirmatory`, `confirmatory_with
 ### 3.4 Context
 
 - `no_scope`: a claim with no `scope`, or an empty one, costs 10. Formal claims are exempt.
-- `no_prior_work`: a principal claim with no relation to work outside the paper (a relation whose `id_type` is not `local`, or `cited` support), unless its novelty is `not_applicable` or `synthesis`, costs 5. A synthesis (claimset v0.43) rests on cited work by definition, its own `cited` support or that of the claims it depends on (claimset rule 98), so it is never unrelated to earlier work (from 0.6).
-- `no_references` (from 0.7): a principal claim of a paper that cites no work (its `references` missing or empty) costs 5, unless it already pays `no_prior_work`: a paper places its findings in its field by the works it cites, and a relation to a claimset on EntryLib does not replace them. A simulation study related its claims to those of the review it tested, cited none of the works they rest on, and lost nothing here.
+- `no_prior_work`: a principal claim with no relation to work outside the claimset (a relation whose `id_type` is not `local`, or `cited` support), unless its novelty is `not_applicable` or `synthesis`, costs 5. A synthesis (claimset v0.43) rests on cited work by definition, its own `cited` support or that of the claims it depends on (claimset rule 98), so it is never unrelated to earlier work (from 0.6).
+- `no_references` (from 0.7): a principal claim of a claimset that cites no work (its `references` missing or empty) costs 5, unless it already pays `no_prior_work`: a claimset places its findings in its field by the works it cites, and a relation to a claimset on EntryLib does not replace them. A simulation study related its claims to those of the review it tested, cited none of the works they rest on, and lost nothing here.
 - `numbers_without_results`: a claim whose statement gives numbers that no recorded result holds costs 5: the validator's warning 17 on the claim's statement (claimset §10), which compares each number with the results and tables of the evidence the claim cites. Names with digits (`M4`, `GPT-4o`) are not numbers. Without the validator's warnings, the rule falls back to the claim's support listing no `results` while its statement gives numbers outside its mathematics, term labels and names. Formal claims are exempt.
 
 ### 3.5 Open problems
@@ -117,7 +119,7 @@ A claim is **planned** when its `planning` is `confirmatory`, `confirmatory_with
   | `reduces_precision` | 3 | 1 | 0 |
   | `reduces_transferability` | 1 | 0 | 0 |
 
-  Several limitations of one claim, its own and those it inherits, are repeated problems (§3.6), so together they cost less than twice the costliest: below 20. A limitation that only restates the paper's declared competing interest (the validator's warning 46) costs nothing: the declaration is shown with the paper, and who did the work is for readers to weigh, not a threat to a claim.
+  Several limitations of one claim, its own and those it inherits, are repeated problems (§3.6), so together they cost less than twice the costliest: below 20. A limitation that only restates the claimset's declared competing interest (the validator's warning 46) costs nothing: the declaration is shown with the entry, and who did the work is for readers to weigh, not a threat to a claim.
 - `no_limitation`: a principal claim, not `formal`, that no limitation affects, neither its own nor one of what it rests on, costs 10. Every finding has limits; a claim that declares none leaves a reader to find them.
 - `unchecked_assumption`: each assumption in the claim's `assumptions` whose `check` is `unchecked` costs 3; several are repeated problems (§3.6). `tested`, `sensitivity_analysed` and `untestable` cost nothing.
 
@@ -158,13 +160,13 @@ The edges, 80 and 60, are a judgement: they read like familiar marks, and they a
 
 ### 4.2 Dots
 
-Every scored claim shows five dots, one per group, coloured by the points the group lost: green for 0 to 2, amber for 3 to 10, red for more than 10. A dot's explanation lists its problems. The paper's dots are, for each group, the worst dot among its principal claims.
+Every scored claim shows five dots, one per group, coloured by the points the group lost: green for 0 to 2, amber for 3 to 10, red for more than 10. A dot's explanation lists its problems. The claimset's dots are, for each group, the worst dot among its principal claims.
 
 ### 4.3 Report
 
 The scores are also given as a plain-text report (`rubric.report`), for the authors and their agents, whether the claimset is published or not yet submitted. It holds, in this order:
 
-- the paper's score and band, and its lowest principal claim with that claim's score;
+- the claimset's score and band, and its lowest principal claim with that claim's score;
 - optionally, the biggest issues: the problems that cost one claim the most points, most costly first;
 - the claims whose novelty is in question (§6), when the close-match check was run;
 - every problem that lowers a score, in the order of §5 (those of the principal claims first, most costly first), each with its check, its group, its cost, the claims it lowers and by how much (naming, for a claim that inherits it, the claim it arises in), the objects it concerns and what would remove it. A `support_kind` problem over claims that rest on different kinds of support names each kind, the costliest first (from 0.5);
@@ -172,13 +174,13 @@ The scores are also given as a plain-text report (`rubric.report`), for the auth
 
 The report says only what the scores say; it adds no cost of its own. It calls the score *Support*, as this rubric does; a site that shows the score under another name passes that name (`rubric.report(scores, name="…")`), and the report uses it in place of the word, nothing else changing.
 
-## 5. Support of the paper
+## 5. Support of the claimset
 
-The paper's score is the mean of the scores of its principal claims, rounded to the nearest whole number; its lowest principal claim and that claim's score are always shown with it. A paper with no principal claim that is scored has no score.
+The claimset's score is the mean of the scores of its principal claims, rounded to the nearest whole number; its lowest principal claim and that claim's score are always shown with it. A claimset with no principal claim that is scored has no score. Once the claimset is published, this is its entry's score.
 
-The mean, not the lowest: a paper's lowest claim alone made one interpretive principal claim, or a weak one kept principal rather than moved to supporting, set the whole paper, so that offering fewer findings paid. The lowest claim is still named beside the score, so a reader sees how far the paper's findings differ.
+The mean, not the lowest: a claimset's lowest claim alone made one interpretive principal claim, or a weak one kept principal rather than moved to supporting, set the whole claimset, so that offering fewer findings paid. The lowest claim is still named beside the score, so a reader sees how far the claimset's findings differ.
 
-The explanation of the paper's score names its principal claims' mean and the lowest principal claim with its problems, then lists every problem still open in the principal claims and what they rest on, each once, with what it costs, the claims it concerns and what would remove it. A kind of problem stays on that list until it is removed everywhere.
+The explanation of the claimset's score names its principal claims' mean and the lowest principal claim with its problems, then lists every problem still open in the principal claims and what they rest on, each once, with what it costs, the claims it concerns and what would remove it. A kind of problem stays on that list until it is removed everywhere.
 
 ## 6. Novelty
 
@@ -198,9 +200,10 @@ A novelty number, from a literature search, comes with the reviewer (issue #1).
 
 A change of a cost, a band, a check or a rule is a new version of this rubric, listed below with what changed. Provisional scores are recomputed under the current version.
 
+- **0.9**, names only (package 0.9.1, 2026-12-04): the score of the whole claimset is given under `claimset` (`scores["claimset"]`, and the report's line `CLAIMSET:`), where it was `paper`, and the rubric reads files of claimset v0.47, whose `paper` object is split into `study` and `entry` (§1). In EntryLib's words, a claimset becomes an entry once published, and a paper is a source publication. No cost, band, check or rule changed, so the rubric version stays 0.9 and no score moves.
 - **0.9** (2026-12): planning, as claimset v0.46 records it (§3.2). An exploration designed by a plan recorded before its runs, with a public lab record, costs an inference 2 and other claims nothing (`exploratory_designed`), where it cost 5 and 3; its plan's anchor counts as a planned claim's. A principal claim that states no planning is shown as such (`planning_unstated`), at the cost it paid as exploratory, so no score of a file that states its planning moves.
 - **0.8** (2026-11): a limitation that names the plan whose flags a claim has explains them, and the claim pays the larger of the two, not both (§3.2). From a study whose limitation explaining its plans' flags, as the advice for `plan_flags` asked, lowered its score by 3 points: the flags kept their cost and the limitation added its own.
-- **0.7** (2026-11): `no_references` (§3.4): a principal claim of a paper that cites no work costs 5, unless it already pays `no_prior_work`. From a simulation study whose claims related only to another claimset's and whose paper cited nothing; its score did not show it.
+- **0.7** (2026-11): `no_references` (§3.4): a principal claim of a claimset that cites no work costs 5, unless it already pays `no_prior_work`. From a simulation study whose claims related only to another claimset's and which cited nothing; its score did not show it.
 - **0.6**, names only (package 0.6.1, 2026-11-16): the score is called **Support**, where it was called reliability, and the group of checks of §3.1 is shown as Evidence. No cost, band, check or rule changed, so the rubric version stays 0.6 and no score moves.
 - **0.6** (2026-11): the novelty label `synthesis` of claimset v0.43, for claims that state what the works they cite establish. A synthesis costs nothing under `no_prior_work` (§3.4), since it rests on cited work, and citing a published claim acknowledges a close match with it (§6).
 - **0.5** (2026-11): background and reviews. A claim with support of its own pays for a cited premise at most what an unchecked assumption costs (§2), so stating the earlier work a finding rests on never costs more than leaving it out, by more than 3. A cited claim published on EntryLib costs 100 minus its score there, at most 20 (§3.1), from scores the site supplies. Reviews: A `cited` support entry costs by how its work was read and whether the passage the claim rests on is given (§3.1: 0, 5, 15 or 20); a review's principal claims pay `review_search` for their search instead of `exploratory_principal` (§3.2). Both read the claimset extension `review`; a claimset without it scores as under 0.4. A `support_kind` problem over claims with different support names each kind (§4.3). The rubric reads each claim's record, not a declared kind of work (§2).
@@ -211,7 +214,7 @@ A change of a cost, a band, a check or a rule is a new version of this rubric, l
   - Evidence named without the observations the claim reports costs 10 (§3.1); an argument from claims the file scores costs 10, not 30.
   - `numbers_without_results` uses the validator's warning 17, and names with digits are not numbers (§3.4).
   - `api_model_dependency` costs nothing when the API-only model is what is studied (§3.3).
-  - The paper's score is the mean of its principal claims, with the lowest shown (§5).
+  - The claimset's score is the mean of its principal claims, with the lowest shown (§5).
   - Inherited problems are reported with the claim they arise in (§2, §4.3).
 - **0.2** (2026-11): repeated problems on one claim cost half the one before instead of being capped (caps made a partial mitigation worth nothing once the cap was reached); a problem's stated cost is the most it costs any one claim.
 - **0.1** (2026-11): first version.
