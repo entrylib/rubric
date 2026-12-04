@@ -31,8 +31,8 @@ class TestReport(unittest.TestCase):
                           self.text)
         for cid, c in self.scores["claims"].items():
             self.assertIn(f"\n{cid}: {c['score']} ({c['band']}): ", self.text)
-        paper = self.scores["paper"]
-        self.assertTrue(self.text.startswith(f"PAPER: Support {paper['score']} ({paper['band']})"))
+        whole = self.scores["claimset"]
+        self.assertTrue(self.text.startswith(f"CLAIMSET: Support {whole['score']} ({whole['band']})"))
 
     def test_the_biggest_issues_are_the_costliest_for_one_claim(self):
         top = biggest(self.scores, 3)
@@ -46,11 +46,11 @@ class TestReport(unittest.TestCase):
         self.assertLess(text.index(f"  {top[0][0]} ({first}): "), text.index("ISSUES, those of the principal"))
         self.assertNotIn("BIGGEST ISSUES", self.text)
 
-    def test_the_paper_line_and_inherited_problems(self):
+    def test_the_claimset_line_and_inherited_problems(self):
         """RUBRIC.md §4.3, §5 (0.3): the mean with the lowest claim; an inherited problem names where it arises."""
-        paper = self.scores["paper"]
-        self.assertIn(f"the mean of its {len(paper['principal'])} principal claims; the lowest is {paper['lowest']} "
-                      f"at {paper['lowest_score']}.", self.text)
+        whole = self.scores["claimset"]
+        self.assertIn(f"the mean of its {len(whole['principal'])} principal claims; the lowest is {whole['lowest']} "
+                      f"at {whole['lowest_score']}.", self.text)
         inherited = [(cid, pid, src) for cid, c in self.scores["claims"].items()
                      for pid, src in c["inherited"].items()]
         self.assertTrue(inherited)
@@ -58,10 +58,10 @@ class TestReport(unittest.TestCase):
         self.assertIn(f"{cid} (-{self.scores['claims'][cid]['costs'][pid]}, from {', '.join(src)})", self.text)
 
     def test_a_site_names_the_score(self):
-        self.assertTrue(self.text.startswith("PAPER: Support "))
+        self.assertTrue(self.text.startswith("CLAIMSET: Support "))
         named = rubric.report(self.scores, name="Backing")
-        self.assertTrue(named.startswith("PAPER: Backing "))
-        self.assertEqual(named.replace("PAPER: Backing ", "PAPER: Support ", 1), self.text)       # nothing else
+        self.assertTrue(named.startswith("CLAIMSET: Backing "))
+        self.assertEqual(named.replace("CLAIMSET: Backing ", "CLAIMSET: Support ", 1), self.text)       # nothing else
 
     def test_novelty_in_question(self):
         scores = dict(self.scores, novelty={
@@ -74,12 +74,12 @@ class TestReport(unittest.TestCase):
         self.assertNotIn("  C2: ", text)
         self.assertNotIn("NOVELTY IN QUESTION", self.text)
 
-    def test_no_issues_and_no_paper_score(self):
-        scores = {"rubric": rubric.VERSION, "paper": None, "claims": {"C1": {"score": 100, "band": "high",
+    def test_no_issues_and_no_claimset_score(self):
+        scores = {"rubric": rubric.VERSION, "claimset": None, "claims": {"C1": {"score": 100, "band": "high",
                                                                             "problems": [], "costs": {}}},
                   "problems": {}}
         text = rubric.report(scores, 3)
-        self.assertIn("PAPER: no score", text)
+        self.assertIn("CLAIMSET: no score", text)
         self.assertIn("No issues: every scored claim keeps all its points.", text)
         self.assertNotIn("BIGGEST", text)
 

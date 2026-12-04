@@ -1,4 +1,4 @@
-"""The scorer against RUBRIC.md: every check, the counting rules, the paper rule, novelty."""
+"""The scorer against RUBRIC.md: every check, the counting rules, the claimset rule, novelty."""
 
 import copy
 import json
@@ -210,7 +210,7 @@ class TestChecks(unittest.TestCase):
         self.assertEqual(problems(rubric.score(bare))["no_references"], 5)       # a claimset's claim is not a citation
         bare["references"] = []
         self.assertEqual(problems(rubric.score(bare))["no_references"], 5)
-        self.assertNotIn("no_references", problems(rubric.score(doc(claim()))))  # the paper cites a work
+        self.assertNotIn("no_references", problems(rubric.score(doc(claim()))))  # the claimset cites a work
         secondary = doc(claim(role="supporting"))
         secondary.pop("references")
         self.assertNotIn("no_references", problems(rubric.score(secondary)))     # only principal claims
@@ -389,6 +389,57 @@ class TestReview(unittest.TestCase):
         self.assertNotIn("review_search", found)
 
 
+ENTRY_FIELDS = ("id", "version", "previous_version", "changes", "answers", "correction_reason", "based_on", "status",
+                "status_notice", "date")
+
+
+def as_v047(d):
+    """The same claimset in the shape of claimset v0.47: its `paper` object split into `study` and `entry`."""
+    d = copy.deepcopy(d)
+    paper = d.pop("paper")
+    d["schema_version"] = "0.47"
+    d["entry"] = {k: v for k, v in paper.items() if k in ENTRY_FIELDS}
+    d["study"] = {("lab_study" if k == "study" else k): v for k, v in paper.items() if k not in ENTRY_FIELDS}
+    return d
+
+
+class TestClaimsetShapes(unittest.TestCase):
+    """Files of claimset v0.47 keep in `study` and `entry` what earlier files keep in `paper`; they score the same."""
+
+    def test_a_published_file_scores_the_same_in_either_shape(self):
+        self.assertIn("paper", REAL)
+        self.assertEqual(rubric.score(as_v047(REAL)), rubric.score(REAL))
+
+    def test_the_lab_record_is_read_from_the_study(self):
+        c = claim(planning="exploratory", type="causal")
+        for public in (True, False):
+            with self.subTest(public=public):
+                d = doc(c, public_record=public)
+                self.assertEqual(problems(rubric.score(as_v047(d))), problems(rubric.score(d)))
+        self.assertEqual(problems(rubric.score(as_v047(doc(c, public_record=True))))["exploratory_inference"], 5)
+
+    def test_the_review_search_is_read_from_the_study(self):
+        c = claim(support=[{"kind": "cited", "reference": "B1"}], planning="exploratory", type="methodological")
+        c["ext"] = {"review": {"kind": "summary"}}
+        d = as_v047(doc(c))
+        self.assertEqual(problems(rubric.score(d))["review_search"], 5)
+        d["study"]["ext"] = {"review": {"searches": [{"source": "Google Scholar", "query": "q", "results": 3}],
+                                        "protocol": {"sources": ["Google Scholar"]}}}
+        self.assertNotIn("review_search", problems(rubric.score(d)))
+
+    def test_its_own_entry_is_not_a_close_match(self):
+        d = as_v047(REAL)
+        principal = next(c for c in d["claims"] if c.get("role") == "principal" and c.get("novelty"))
+        own = [{"claim": f"{d['entry']['id']}#C9", "statement": principal["statement"]}]
+        self.assertEqual(rubric.assess(d, lambda s: own)["novelty"][principal["id"]]["matches"], [])
+
+    def test_the_whole_claimset_is_scored_under_claimset(self):
+        r = rubric.score(as_v047(REAL))
+        self.assertNotIn("paper", r)
+        self.assertEqual(r["claimset"]["principal"][0][0], "C")
+        self.assertTrue(rubric.report(r).startswith("CLAIMSET: Support "))
+
+
 class TestBackground(unittest.TestCase):
     """§2 and §3.1 (0.5): stating the earlier work a finding rests on never costs more than leaving it out, beyond what
     an unchecked assumption costs; a cited claim published on EntryLib costs by its score there."""
@@ -481,25 +532,25 @@ class TestCounting(unittest.TestCase):
         self.assertEqual(r["claims"]["C1"]["dots"],
                          {"support": "green", "plan": "amber", "checkable": "red", "context": "amber", "open": "green"})
 
-    def test_paper_is_the_mean_of_its_principal_claims(self):
+    def test_claimset_is_the_mean_of_its_principal_claims(self):
         r = rubric.score(doc(claim("C1", scope={}), claim("C2", scope={}, relations=[]),
                              claim("C3", role="secondary", support=[{"kind": "unstated"}])))
-        self.assertEqual(r["paper"]["score"], 88)                          # (90 + 85) / 2, rounded half up
-        self.assertEqual((r["paper"]["lowest"], r["paper"]["lowest_score"]), ("C2", 85))
-        checks = [r["problems"][p]["check"] for p in r["paper"]["problems"]]
-        self.assertEqual(sorted(checks), ["no_prior_work", "no_scope"])  # a secondary claim is not the paper's
-        no_scope = next(p for p in r["paper"]["problems"] if r["problems"][p]["check"] == "no_scope")
+        self.assertEqual(r["claimset"]["score"], 88)                          # (90 + 85) / 2, rounded half up
+        self.assertEqual((r["claimset"]["lowest"], r["claimset"]["lowest_score"]), ("C2", 85))
+        checks = [r["problems"][p]["check"] for p in r["claimset"]["problems"]]
+        self.assertEqual(sorted(checks), ["no_prior_work", "no_scope"])  # a secondary claim is not the claimset's
+        no_scope = next(p for p in r["claimset"]["problems"] if r["problems"][p]["check"] == "no_scope")
         self.assertEqual(r["problems"][no_scope]["claims"], ["C1", "C2"])
-        self.assertIsNone(rubric.score(doc(claim(role="secondary")))["paper"])
+        self.assertIsNone(rubric.score(doc(claim(role="secondary")))["claimset"])
 
     def test_the_published_entry(self):
         r = rubric.score(REAL)
-        self.assertEqual(r["paper"]["principal"], ["C1", "C2", "C3", "C4", "C5", "C6"])
-        lowest = r["paper"]["lowest"]
-        scores = [r["claims"][c]["score"] for c in r["paper"]["principal"]]
-        self.assertEqual(r["paper"]["score"], int(sum(scores) / len(scores) + 0.5))
+        self.assertEqual(r["claimset"]["principal"], ["C1", "C2", "C3", "C4", "C5", "C6"])
+        lowest = r["claimset"]["lowest"]
+        scores = [r["claims"][c]["score"] for c in r["claimset"]["principal"]]
+        self.assertEqual(r["claimset"]["score"], int(sum(scores) / len(scores) + 0.5))
         self.assertEqual(r["claims"][lowest]["score"], min(scores))
-        self.assertEqual(r["paper"]["lowest_score"], min(scores))
+        self.assertEqual(r["claimset"]["lowest_score"], min(scores))
         for c in r["claims"].values():
             self.assertEqual(c["score"], 100 - sum(c["costs"].values()))
 

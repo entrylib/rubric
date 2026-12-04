@@ -5,8 +5,8 @@ score(doc, warnings=None) -> {
     "claims": {"C1": {"score": 94, "band": "high", "dots": {"support": "green", ...}, "problems": ["P3", ...],
                       "costs": {"P3": 6, ...}, "inherited": {"P5": ["C2"], ...}}, ...},
     "assumptions": ["C24", ...],                 # not scored
-    "paper": {"score": 74, "band": "medium", "dots": {...}, "problems": [...], "principal": [...], "lowest": "C6",
-              "lowest_score": 60, "lowest_problems": [...]} or None when no principal claim is scored,
+    "claimset": {"score": 74, "band": "medium", "dots": {...}, "problems": [...], "principal": [...], "lowest": "C6",
+                 "lowest_score": 60, "lowest_problems": [...]} or None when no principal claim is scored,
     "problems": {"P1": {"check", "group", "cost", "claims", "arises_in", "objects", "text", "fix"}, ...},
 }
 
@@ -17,8 +17,12 @@ declared competing interest) costs nothing.
 A problem in "problems" is one aggregated problem (§3.6) over the principal claims and what they rest on (then over the
 other claims); its "cost" is the most it costs any one claim, "claims" every claim it lowers and "arises_in" the claims
 it is found on. A claim lists the problems that reach it, with what each costs that claim under "costs", and under
-"inherited" the ones it has from what it rests on, with the claims they arise in. The paper's score is the mean of its
-principal claims' (§5); "problems" of the paper are every problem open in its principal claims, for the explanation.
+"inherited" the ones it has from what it rests on, with the claims they arise in. The claimset's score is the mean of
+its principal claims' (§5); "problems" of the claimset are every problem open in its principal claims, for the
+explanation.
+
+A claimset file holds its descriptive fields in `study` and its publication fields in `entry` (claimset v0.47), or
+both in one `paper` object (claimset v0.46 and earlier); study_of() and entry_of() read either.
 """
 
 import json
@@ -72,13 +76,26 @@ def _dict(x):
     return x if isinstance(x, dict) else {}
 
 
+def study_of(doc):
+    """The study fields of a claimset (title, exploration, ext, ...): its `study` from claimset v0.47; before, its
+    `paper`, which held them with the entry fields."""
+    paper = doc.get("paper")
+    return paper if isinstance(paper, dict) else _dict(doc.get("study"))
+
+
+def entry_of(doc):
+    """The entry fields of a claimset (id, version, ...): its `entry` from claimset v0.47; before, its `paper`."""
+    paper = doc.get("paper")
+    return paper if isinstance(paper, dict) else _dict(doc.get("entry"))
+
+
 def is_assumption(c):
     kinds = [s.get("kind") for s in _list(c.get("support")) if isinstance(s, dict)]
     return bool(kinds) and all(k == "assumption" for k in kinds)
 
 
 def _public_record(doc):
-    rid = _dict(_dict(doc.get("paper")).get("exploration")).get("lab_record")
+    rid = _dict(study_of(doc).get("exploration")).get("lab_record")
     for a in _list(doc.get("artefacts")):
         if isinstance(a, dict) and a.get("id") == rid:
             return _dict(a.get("availability")).get("level") == "public"
@@ -196,18 +213,18 @@ def _unplanned_cost(c, public_record):
 
 
 def _review_search(doc, cid, public_record):
-    """§3.2 (0.5): a review's plan is its search: what its principal claims cost for the search the paper records."""
+    """§3.2 (0.5): a review's plan is its search: what its principal claims cost for the search the claimset records."""
     ch = CHECKS["review_search"]
-    paper = _review(doc.get("paper"))
-    if not _list(paper.get("searches")):
+    review = _review(study_of(doc))
+    if not _list(review.get("searches")):
         record = "with_public_record" if public_record else "without_public_record"
         return [("review_search", cid, ch["costs"]["no_search"][record], [cid],
                  {"what": "none is recorded; the claims were confirmed against works the authors knew"})]
     parts, costs = [], []
-    if not _dict(paper.get("protocol")):
+    if not _dict(review.get("protocol")):
         parts.append("the searches follow no recorded protocol")
         costs.append(ch["costs"]["no_protocol"])
-    flags = [f for f in _list(paper.get("flags")) if isinstance(f, str)]
+    flags = [f for f in _list(review.get("flags")) if isinstance(f, str)]
     if flags:
         parts.append("flagged " + ", ".join(f.replace("_", " ") for f in flags))
         costs += [ch["cost_each_flag"]] * len(flags)
@@ -444,11 +461,11 @@ def score(doc, warnings=None, cited=None):
         return out
 
     principal = [c["id"] for c in claims if c.get("role") == "principal" and c["id"] in own]
-    paper_agg = _aggregate(gathered(principal)) if principal else {}
+    principal_agg = _aggregate(gathered(principal)) if principal else {}
     everything = _aggregate(gathered(list(own)))
-    # Problem IDs: those of the paper first, by cost, then the rest; stable for a given file.
-    order = sorted(paper_agg, key=lambda k: (-paper_agg[k]["cost"], k[0], str(k[1])))
-    order += sorted((k for k in everything if k not in paper_agg), key=lambda k: (k[0], str(k[1])))
+    # Problem IDs: those of the principal claims first, by cost, then the rest; stable for a given file.
+    order = sorted(principal_agg, key=lambda k: (-principal_agg[k]["cost"], k[0], str(k[1])))
+    order += sorted((k for k in everything if k not in principal_agg), key=lambda k: (k[0], str(k[1])))
     pid = {k: f"P{i + 1}" for i, k in enumerate(order)}
 
     def describe(k, p):
@@ -461,7 +478,7 @@ def score(doc, warnings=None, cited=None):
                 "arises_in": _sort_claims(p["claims"]),
                 "objects": [k[1]] if k[1] is not None else [], "text": text, "fix": ch["fix"]}
 
-    problems = {pid[k]: describe(k, paper_agg.get(k) or everything[k]) for k in order}
+    problems = {pid[k]: describe(k, principal_agg.get(k) or everything[k]) for k in order}
 
     out_claims = {}
     for cid in own:
@@ -483,17 +500,17 @@ def score(doc, warnings=None, cited=None):
             problems[pid[k]]["cost"] = max(out_claims[c]["costs"][pid[k]] for c in lowered)
             problems[pid[k]]["claims"] = _sort_claims(lowered)
 
-    paper = None
+    whole = None
     if principal:
-        # The paper's score is the mean of its principal claims' (§5), shown with the lowest; its dots, the worst of
+        # The claimset's score is the mean of its principal claims' (§5), shown with the lowest; its dots, the worst of
         # each group among them.
         lowest = min(principal, key=lambda c: (out_claims[c]["score"], len(c), c))
         value = int(sum(out_claims[c]["score"] for c in principal) / len(principal) + 0.5)
         rank = {"green": 0, "amber": 1, "red": 2}
         dots = {g: max((out_claims[c]["dots"][g] for c in principal), key=rank.get) for g in GROUPS}
-        listed = [k for k in order if k in paper_agg and paper_agg[k]["cost"]]
-        paper = {"score": value, "band": band(value), "dots": dots, "problems": [pid[k] for k in listed],
+        listed = [k for k in order if k in principal_agg and principal_agg[k]["cost"]]
+        whole = {"score": value, "band": band(value), "dots": dots, "problems": [pid[k] for k in listed],
                  "principal": principal, "lowest": lowest, "lowest_score": out_claims[lowest]["score"],
                  "lowest_problems": out_claims[lowest]["problems"]}
     return {"rubric": VERSION, "claims": out_claims,
-            "assumptions": [c["id"] for c in claims if is_assumption(c)], "paper": paper, "problems": problems}
+            "assumptions": [c["id"] for c in claims if is_assumption(c)], "claimset": whole, "problems": problems}
