@@ -364,14 +364,17 @@ class TestOnceAndEverywhere(unittest.TestCase):
         found = problems(rubric.score(doc(claim(verifiability="unverifiable"))))      # evidence that is unavailable
         self.assertEqual(found["verifiability"], 45)
 
-    def test_material_the_judgement_names_still_counts(self):
-        """§3.3: an expert judgement that names unavailable material, or material held for audit, still pays for it."""
-        for level, cost in (("unavailable", 45), ("audit", 10), ("author_only", 10), ("public", 0)):
-            d = doc(claim(support=[{"kind": "expert_judgement", "artefacts": ["A2"]}], verifiability="unverifiable"))
-            d["artefacts"] += [{"id": "A2", "kind": "figure", "underlying_data": "A3",
-                                "availability": {"level": "public"}},
-                               {"id": "A3", "kind": "data", "availability": {"level": level}}]
-            self.assertEqual(problems(rubric.score(d)).get("verifiability", 0), cost, level)
+    def test_withheld_material_counts_once(self):
+        """§3.3 (0.10): `support_material_withheld` counts beside an expert judgement, whose level is not counted, and
+        not beside a level that already counts the material."""
+        flag = {"verifiability_flags": ["support_material_withheld"]}
+        judged = claim(support=[{"kind": "expert_judgement"}], verifiability="unverifiable", **flag)
+        self.assertEqual(problems(rubric.score(doc(judged))), {"support_kind": 45, "verifiability_flags": 5})
+        judged["verifiability_flags"] = []
+        self.assertEqual(problems(rubric.score(doc(judged))), {"support_kind": 45})
+        for level, cost in (("unverifiable", 45), ("audit_only", 10)):
+            r = rubric.score(doc(claim(verifiability=level, **flag)))              # evidence: the level counts it
+            self.assertEqual(problems(r), {"verifiability": cost}, level)
 
     def test_a_withheld_lab_record_is_charged_once(self):
         """§3.3: `lab_record_withheld` is not counted when the exploratory cost already counts the withheld record."""

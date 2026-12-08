@@ -146,34 +146,6 @@ def _deviation(lim):
         and EXPORTED_DEVIATION.match(lim["statement"]) is not None)
 
 
-def _material_level(c, doc, evidence):
-    """§3.3 (0.10): the verifiability level the material a claim's support names gives on its own: "unverifiable" when
-    some of it is unavailable, "audit_only" when some is held for audit or by the authors only, else None."""
-    artefacts = {a["id"]: a for a in _list(doc.get("artefacts"))
-                 if isinstance(a, dict) and isinstance(a.get("id"), str)}
-    levels, queue, seen = [], [], set()
-    for s in _list(c.get("support")):
-        if not isinstance(s, dict):
-            continue
-        queue += _list(s.get("artefacts"))
-        e = _get(evidence, s.get("evidence"))
-        if isinstance(e, dict):
-            levels.append(_dict(e.get("availability")).get("level"))
-            queue += _list(e.get("artefacts")) + [e.get("proof_artefact")]
-    while queue:
-        aid = queue.pop()
-        if not isinstance(aid, str) or aid in seen or aid not in artefacts:
-            continue
-        seen.add(aid)
-        levels.append(_dict(artefacts[aid].get("availability")).get("level"))
-        queue.append(artefacts[aid].get("underlying_data"))
-    if "unavailable" in levels:
-        return "unverifiable"
-    if "audit" in levels or "author_only" in levels:
-        return "audit_only"
-    return None
-
-
 def _public_record(doc):
     rid = _dict(study_of(doc).get("exploration")).get("lab_record")
     for a in _list(doc.get("artefacts")):
@@ -414,15 +386,16 @@ def _instances(doc, c, by_id, public_record, evidence, warned, warrants=None):
     lims = [i for i in plan_and_lims if i[0] == "limitation"]
 
     level = c.get("verifiability")
-    if level == "unverifiable" and key in (None, "unstated", "expert_judgement"):                       # 0.10
-        level = _material_level(c, doc, evidence)
+    if key in (None, "unstated", "expert_judgement"):        # 0.10: support_kind already counts what sets the level;
+        level = None                                         # withheld material counts by its flag (below)
     if level in CHECKS["verifiability"]["costs"]:
         out.append(("verifiability", cid, CHECKS["verifiability"]["costs"][level], [cid],
                     {"level": level.replace("_", " ")}))
     vflags = [f for f in _list(c.get("verifiability_flags"))
               if isinstance(f, str) and f not in ("unstated_support", "unanchored_plan")
               and not (f == "lab_record_withheld" and withheld_counted)                                  # 0.10
-              and not (f == "api_model_dependency" and _api_model_studied(c, doc, evidence))]
+              and not (f == "api_model_dependency" and _api_model_studied(c, doc, evidence))
+              and not (f == "support_material_withheld" and level in CHECKS["verifiability"]["costs"])]   # 0.10
     if vflags:
         ch = CHECKS["verifiability_flags"]
         out.append(("verifiability_flags", cid, sum(repeated([ch["cost_each"]] * len(vflags))), [cid],
