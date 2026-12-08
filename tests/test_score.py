@@ -203,21 +203,32 @@ class TestChecks(unittest.TestCase):
         self.assertNotIn("no_prior_work", problems(rubric.score(doc(claim(relations=[], role="secondary")))))
         self.assertNotIn("no_prior_work", problems(rubric.score(doc(claim(relations=[], novelty="synthesis")))))  # 0.6
 
-    def test_no_references(self):                                                                   # 0.7
+    def test_no_prior_work_when_the_claimset_cites_no_work(self):                              # 0.7, 0.10
+        """§3.4 (0.10): `no_references` merged into `no_prior_work`: 10 when the claimset cites no work at all."""
         bare = doc(claim(relations=[{"type": "supports", "target": "entrylib:2026.000008@v2#C2",
                                      "id_type": "claimset"}]))
         bare.pop("references")
-        self.assertEqual(problems(rubric.score(bare))["no_references"], 5)       # a claimset's claim is not a citation
+        self.assertEqual(problems(rubric.score(bare)), {"no_prior_work": 10})    # a claimset's claim is not a citation
         bare["references"] = []
-        self.assertEqual(problems(rubric.score(bare))["no_references"], 5)
-        self.assertNotIn("no_references", problems(rubric.score(doc(claim()))))  # the claimset cites a work
+        self.assertEqual(problems(rubric.score(bare)), {"no_prior_work": 10})
+        bare["cited_claims"] = [{"target": "entrylib:2026.000008@v2#C2", "name": "n", "statement": "s"}]
+        bare["cited_definitions"] = [{"target": "entrylib:2026.000008@v2#D5", "name": "n", "statement": "s"}]
+        self.assertEqual(problems(rubric.score(bare)), {"no_prior_work": 10})    # cited claims are not references
+        self.assertNotIn("no_prior_work", problems(rubric.score(doc(claim()))))  # the claimset cites a work
         secondary = doc(claim(role="supporting"))
         secondary.pop("references")
-        self.assertNotIn("no_references", problems(rubric.score(secondary)))     # only principal claims
-        nothing = doc(claim(relations=[]))
-        nothing.pop("references")
-        found = problems(rubric.score(nothing))
-        self.assertEqual((found["no_prior_work"], "no_references" in found), (5, False))   # one cost, not two
+        self.assertNotIn("no_prior_work", problems(rubric.score(secondary)))     # only principal claims
+        for novelty in ("not_applicable", "synthesis", "extension"):
+            nothing = doc(claim(relations=[], novelty=novelty))
+            nothing.pop("references")
+            self.assertEqual(problems(rubric.score(nothing)), {"no_prior_work": 10}, novelty)   # one cost, not two
+        self.assertNotIn("no_references", CHECKS)                                 # retired in 0.10
+        text = rubric.score(bare)["problems"]["P1"]["text"]
+        self.assertEqual(text, "A principal claim not placed among earlier work: the claimset cites no work")
+        text = rubric.score(doc(claim(relations=[])))["problems"]["P1"]["text"]
+        self.assertIn("relates to none of the works the claimset cites", text)
+
+    def test_numbers_without_results(self):
         numbers = claim(statement="Coverage is 0.81 on [[D6:M4 sample]].", support=[{"kind": "simulation"}])
         self.assertEqual(problems(rubric.score(doc(numbers)))["numbers_without_results"], 5)
         words = claim(statement="Coverage falls on the [[D6:M4 sample]] in $T_1$ (see E1.T1.r2).",
@@ -325,7 +336,7 @@ class TestChecks(unittest.TestCase):
 
 
 class TestOnceAndEverywhere(unittest.TestCase):
-    """0.10: each cause charged once (§3.2, §3.3), and each link read wherever the file records it (§2, §3.2, §3.5)."""
+    """0.10: each cause charged once (§3.2, §3.3), and each link read wherever the file records it (§2, §3.5)."""
 
     def test_the_level_is_not_counted_for_support_already_charged(self):
         """§3.3: `unverifiable` is not added to the cost of `unstated` or `expert_judgement` support."""
@@ -545,6 +556,22 @@ class TestClaimsetShapes(unittest.TestCase):
         own = [{"claim": f"{d['entry']['id']}#C9", "statement": principal["statement"]}]
         self.assertEqual(rubric.assess(d, lambda s: own)["novelty"][principal["id"]]["matches"], [])
 
+    def test_a_file_of_claimset_v048(self):
+        """§1 (0.10): v0.48 adds cited claims and definitions; the platform writes role, planning, verification and the
+        novelty labels into the published file. A field a file lacks is read as before, and nothing breaks."""
+        d = as_v047(REAL)
+        d["schema_version"] = "0.48"
+        d["cited_claims"] = [{"target": "entrylib:2026.000013@v6#C4", "name": "n", "statement": "s"}]
+        d["cited_definitions"] = [{"target": "entrylib:2026.000013@v6#D5", "name": "n", "statement": "s"}]
+        self.assertEqual(rubric.score(d), rubric.score(as_v047(REAL)))        # cited lists alone change nothing
+        bare = copy.deepcopy(d)
+        for c in bare["claims"]:
+            for field in ("role", "planning", "verification", "novelty"):
+                c.pop(field, None)
+        r = rubric.assess(bare, lambda s: [])
+        self.assertIsNone(r["claimset"])                                       # no claim is principal
+        self.assertEqual(set(r["claims"]), set(rubric.score(d)["claims"]))
+
     def test_the_whole_claimset_is_scored_under_claimset(self):
         r = rubric.score(as_v047(REAL))
         self.assertNotIn("paper", r)
@@ -554,7 +581,7 @@ class TestClaimsetShapes(unittest.TestCase):
 
 class TestBackground(unittest.TestCase):
     """§2 and §3.1 (0.5): stating the earlier work a finding rests on never costs more than leaving it out, beyond what
-    an unchecked assumption costs; a cited claim published on EntryLib costs by its score there."""
+    an unchecked assumption costs; a cited claim published on EntryLib costs nothing (0.10)."""
 
     def premise(self, **extra):
         return claim("C2", role="supporting", support=[{"kind": "cited", "reference": "B1"}], **extra)
@@ -580,17 +607,37 @@ class TestBackground(unittest.TestCase):
         weak = claim("C2", role="supporting", support=[{"kind": "expert_judgement"}])
         self.assertEqual(problems(rubric.score(doc(claim(depends_on=["C2"]), weak)))["support_kind"], 45)
 
-    def test_a_cited_claim_costs_by_its_score(self):
+    def test_a_cited_claim_costs_nothing(self):
+        """§3.1 (0.10): a claim published on EntryLib that the claim cites is scored in its own entry, not here."""
         target = "entrylib:2026.000014@v2#C3"
         c = claim(support=[{"kind": "cited", "target": target, "id_type": "claimset"}])
-        self.assertEqual(problems(rubric.score(doc(c), cited={target: 92}))["support_kind"], 8)
-        self.assertNotIn("support_kind", problems(rubric.score(doc(c), cited={target: 100})))
-        self.assertEqual(problems(rubric.score(doc(c), cited={target: 40}))["support_kind"], 20)   # never above citing
-        self.assertEqual(problems(rubric.score(doc(c)))["support_kind"], 20)                      # no score supplied
+        self.assertEqual(problems(rubric.score(doc(c))), {})
+        for supplied in (92, 40, 100):                           # the site's scores are accepted and change nothing
+            self.assertEqual(rubric.score(doc(c), cited={target: supplied}), rubric.score(doc(c)))
+        self.assertEqual(problems(rubric.assess(doc(c), cited={target: 40})), {})
         via_ref = doc(claim(support=[{"kind": "cited", "reference": "B1"}]))
         via_ref["references"] = [{"id": "B1", "target": target, "id_type": "claimset"}]
-        self.assertEqual(problems(rubric.score(via_ref, cited={target: 85}))["support_kind"], 15)
-        self.assertEqual(problems(rubric.assess(doc(c), cited={target: 92}))["support_kind"], 8)
+        self.assertEqual(problems(rubric.score(via_ref)), {})
+        listed = doc(claim(support=[{"kind": "cited", "target": "cs:C4"}]))   # any target cited_claims lists
+        listed["cited_claims"] = [{"target": "cs:C4", "name": "n", "statement": "s"}]
+        self.assertEqual(problems(rubric.score(listed)), {})
+        work = doc(claim(support=[{"kind": "cited", "target": "entrylib:2026.000014@v2", "id_type": "claimset"}]))
+        self.assertEqual(problems(rubric.score(work))["support_kind"], 20)   # a whole entry is cited work
+
+    def test_a_dependency_on_a_cited_claim(self):
+        """§2, §3.1, §3.4 (0.10): a `depends_on` naming a cited claim is not unresolved and passes on no problems."""
+        target = "entrylib:2026.000013@v6#C4"
+        d = doc(claim(depends_on=[target], relations=[]))
+        d["cited_claims"] = [{"target": target, "name": "Coverage falls", "statement": "Coverage falls with level."}]
+        r = rubric.score(d)
+        self.assertEqual(problems(r), {})                                # related to earlier work: no no_prior_work
+        self.assertEqual(r["claims"]["C1"]["inherited"], {})
+        self.assertEqual(set(r["claims"]), {"C1"})                       # the cited claim is not scored here
+        arg = doc(claim(type="interpretive", depends_on=[target], support=[{"kind": "argument"}]))
+        self.assertEqual(problems(rubric.score(arg))["support_kind"], 10)   # an argument from a published claim
+        d["claims"][0]["relations"] = []
+        d["claims"][0]["depends_on"] = []
+        self.assertEqual(problems(rubric.score(d)), {"no_prior_work": 5})
 
 
 class TestCounting(unittest.TestCase):
@@ -669,8 +716,17 @@ class TestCounting(unittest.TestCase):
     def test_odd_files_do_not_break_it(self):
         for d in ({}, {"claims": None}, {"claims": [None, 3, {"id": 4}, {"id": "C1", "support": "x"}]},
                   {"claims": [claim(limitations="x", assumptions=[None], depends_on="C2", scope=[], relations=None,
-                                    test="x", verifiability_flags=None)], "limitations": [None, {"affects": None}]}):
-            rubric.score(d)
+                                    test="x", verifiability_flags=None)], "limitations": [None, {"affects": None}]},
+                  {"claims": [claim(depends_on=[{"x": 1}, ["C2"], None], limitations=[{"x": 1}], warrant=["W1"],
+                                    ext={"qualitative": {"test_flags": "x"}}, verifiability="unverifiable",
+                                    support=[{"kind": "expert_judgement", "artefacts": [{"x": 1}], "evidence": ["E1"],
+                                              "warrant": {"x": 1}}, {"kind": "cited", "target": ["x"]},
+                                             {"kind": "argument", "warrant": "W1"}])],
+                   "cited_claims": [None, {"target": ["x"]}, "entrylib:2026.000001#C1"],
+                   "warrants": [None, {"id": "W1", "premises": "C2"}], "evidence": [{"id": "E1", "assumptions": "x"}],
+                   "limitations": [{"id": "L1", "category": "deviation", "statement": None, "affects": "C1"}],
+                   "artefacts": [{"id": "A1", "underlying_data": ["A1"]}], "references": None}):
+            rubric.assess(d, lambda s: [])
 
 
 class TestNovelty(unittest.TestCase):
@@ -711,6 +767,20 @@ class TestNovelty(unittest.TestCase):
         d = doc(c)
         d["references"] = refs
         self.assertEqual(rubric.assess(d, lambda s: match)["novelty"]["C1"]["check"], "acknowledged")
+
+    def test_a_claim_acknowledges_the_cited_claims_it_rests_on(self):
+        """§6 (0.10): a close match with a claim its `depends_on` names is acknowledged, with or without version."""
+        same = "AutoMSARIMA coverage falls with the level ratio on M4."
+        c = claim(statement="The coverage of AutoMSARIMA falls with the level ratio on the M4 sample.", relations=[])
+        for named, matched in (("entrylib:2026.000014@v2#C3", "entrylib:2026.000014#C3"),
+                               ("entrylib:2026.000014@v2#C3", "entrylib:2026.000014@v2#C3"),
+                               ("entrylib:2026.000014#C3", "entrylib:2026.000014@v3#C3")):
+            c["depends_on"] = [named]
+            r = rubric.novelty(c, [{"claim": matched, "statement": same}], "entrylib:2026.000020")
+            self.assertEqual(r["check"], "acknowledged", (named, matched))
+        c["depends_on"] = ["C2"]
+        r = rubric.novelty(c, [{"claim": "entrylib:2026.000014#C3", "statement": same}], "entrylib:2026.000020")
+        self.assertEqual(r["check"], "unacknowledged")
 
 
 if __name__ == "__main__":

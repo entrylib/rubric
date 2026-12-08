@@ -46,10 +46,12 @@ SUPPORT_WORDS = {"evidence": "evidence",
                  "formal_disputed": "a disputed proof", "cited": "cited work only",
                  "cited_text": "cited work read in full, the passage given as text without a captured copy",
                  "cited_full_text": "cited work read in full, without the passage it rests on",
-                 "cited_claim": "a cited claim published on EntryLib, by its score there", "consensus": "consensus only",
+                 "cited_claim": "a cited claim published on EntryLib", "consensus": "consensus only",
                  "argument": "argument only", "expert_judgement": "expert judgement only",
                  "unstated": "no stated support"}
 TERM = re.compile(r"\[\[[^\]:]+:([^\]]*)\]\]")
+#: The global ID of a claim published on EntryLib, with or without its version (entrylib:2026.000014@v2#C3).
+CLAIM_ID = re.compile(r"^(?:entrylib:|doi:10\.\d{4,9}/claimset\.)\d{4}\.\d{6,}(?:@v[1-9]\d*)?#C\d+$")
 MATH = re.compile(r"\$\$.+?\$\$|\$[^$]+\$|\\\(.+?\\\)", re.S)
 
 
@@ -74,6 +76,11 @@ def _list(x):
 
 def _dict(x):
     return x if isinstance(x, dict) else {}
+
+
+def _get(objects, oid):
+    """The object of a map by ID, or None when `oid` is not an ID (a file may give anything)."""
+    return objects.get(oid) if isinstance(oid, str) else None
 
 
 def study_of(doc):
@@ -106,7 +113,7 @@ def _assumptions(c, evidence):
     (formal evidence lists a theorem's conditions there, claimset §3.4)."""
     out = []
     named = _list(c.get("assumptions")) + [a for s in _list(c.get("support")) if isinstance(s, dict)
-                                           for a in _list(_dict(evidence.get(s.get("evidence"))).get("assumptions"))]
+                                           for a in _list(_dict(_get(evidence, s.get("evidence"))).get("assumptions"))]
     for a in named:
         if isinstance(a, str) and a not in out:
             out.append(a)
@@ -114,8 +121,8 @@ def _assumptions(c, evidence):
 
 
 def _rests_on(c, evidence, warrants):
-    """The IDs a claim rests on (§2): its `depends_on` and assumptions, and from 0.10 its evidence's assumptions and its
-    warrants' premises. IDs that are not this file's claims (a cited claim, claimset v0.48) are left to the caller."""
+    """The IDs a claim rests on (§2): its `depends_on` and assumptions, and from 0.10 its evidence's assumptions and
+    its warrants' premises. IDs that are not this file's claims (a cited claim, claimset v0.48) are left to the caller."""
     return ([d for d in _list(c.get("depends_on")) if isinstance(d, str)] + _assumptions(c, evidence)
             + _warrant_premises(c, warrants))
 
@@ -142,13 +149,14 @@ def _deviation(lim):
 def _material_level(c, doc, evidence):
     """§3.3 (0.10): the verifiability level the material a claim's support names gives on its own: "unverifiable" when
     some of it is unavailable, "audit_only" when some is held for audit or by the authors only, else None."""
-    artefacts = {a.get("id"): a for a in _list(doc.get("artefacts")) if isinstance(a, dict)}
+    artefacts = {a["id"]: a for a in _list(doc.get("artefacts"))
+                 if isinstance(a, dict) and isinstance(a.get("id"), str)}
     levels, queue, seen = [], [], set()
     for s in _list(c.get("support")):
         if not isinstance(s, dict):
             continue
         queue += _list(s.get("artefacts"))
-        e = evidence.get(s.get("evidence")) if isinstance(s.get("evidence"), str) else None
+        e = _get(evidence, s.get("evidence"))
         if isinstance(e, dict):
             levels.append(_dict(e.get("availability")).get("level"))
             queue += _list(e.get("artefacts")) + [e.get("proof_artefact")]
@@ -179,13 +187,22 @@ def _cites_observations(s, evidence):
     rows, or evidence that records no results or tables."""
     if any(isinstance(r, str) and SPECIFIC.search(r) for r in _list(s.get("results"))):
         return True
-    e = _dict(evidence.get(s.get("evidence")))
+    e = _dict(_get(evidence, s.get("evidence")))
     return bool(e) and not _list(e.get("results")) and not _list(e.get("tables"))
 
 
 def _review(x):
     """The `review` extension block of a claimset object, or {} (claimset extension `review`)."""
     return _dict(_dict(_dict(x).get("ext")).get("review"))
+
+
+def is_cited_claim(target, doc):
+    """Whether `target` names a claim published on EntryLib, which the file cites (§3.1, 0.10): a global claim ID, or a
+    target the file lists in `cited_claims` (claimset v0.48)."""
+    if not isinstance(target, str):
+        return False
+    listed = [_dict(x).get("target") for x in _list(doc.get("cited_claims"))]
+    return target in listed or CLAIM_ID.match(target) is not None
 
 
 def _cited_target(s, doc):
@@ -216,21 +233,14 @@ def _text(x):
     return isinstance(x, str) and bool(x.strip())
 
 
-def _support_cost(c, by_id, evidence, doc, cited=None, warrants=None):
-    """The key and cost of the claim's strongest support (§3.1): (key, cost), or (None, None) when it has none.
-    `cited` maps the global IDs of claims published on EntryLib to their scores there, as the site supplies them."""
-    costs = dict(CHECKS["support_kind"]["costs"])
+def _support_cost(c, by_id, evidence, doc, warrants=None):
+    """The key and cost of the claim's strongest support (§3.1): (key, cost), or (None, None) when it has none."""
+    costs = CHECKS["support_kind"]["costs"]
     best = None
     for s in _list(c.get("support")):
         kind = s.get("kind") if isinstance(s, dict) else None
         if kind == "cited":
-            key = _cited_key(c, s, doc)
-            target, id_type = _cited_target(s, doc)
-            published = _dict(cited).get(target) if id_type == "claimset" and isinstance(target, str) else None
-            if isinstance(published, (int, float)) and not isinstance(published, bool):
-                by_score = max(0, min(costs["cited"], 100 - int(published)))
-                if by_score < costs[key]:
-                    key, costs["cited_claim"] = "cited_claim", min(by_score, costs.get("cited_claim", 100))
+            key = "cited_claim" if is_cited_claim(_cited_target(s, doc)[0], doc) else _cited_key(c, s, doc)   # 0.10
         elif kind in OBSERVATION_KINDS:
             key = "evidence" if _cites_observations(s, evidence) else "evidence_unspecified"
         elif kind in EVIDENCE_KINDS:
@@ -240,9 +250,10 @@ def _support_cost(c, by_id, evidence, doc, cited=None, warrants=None):
             key = ("formal_checked" if v in ("machine_checked", "agent_checked", "peer_checked")
                    else "formal_disputed" if v == "disputed" else "formal_unchecked")
         elif kind == "argument":
-            premises = [by_id.get(d) for d in _list(c.get("depends_on")) + _warrant_premises(c, warrants or {})
-                        if isinstance(d, str)]
-            key = "argument_from_claims" if any(p and not is_assumption(p) for p in premises) else "argument"
+            named = [d for d in _list(c.get("depends_on")) + _warrant_premises(c, warrants or {}) if isinstance(d, str)]
+            from_claims = any(by_id[d] and not is_assumption(by_id[d]) if d in by_id else is_cited_claim(d, doc)
+                              for d in named)                                      # 0.10: a cited claim too
+            key = "argument_from_claims" if from_claims else "argument"
         elif kind in costs:
             key = kind
         else:
@@ -256,7 +267,7 @@ def _api_model_studied(c, doc, evidence):
     """Whether every API-only model in the evidence the claim's support names is what is studied there (§3.3)."""
     weights = {m.get("id"): m.get("weights") for m in _list(doc.get("models")) if isinstance(m, dict)}
     roles = [_dict(dm).get("role") for s in _list(c.get("support")) if isinstance(s, dict)
-             for dm in _list(_dict(evidence.get(s.get("evidence"))).get("models"))
+             for dm in _list(_dict(_get(evidence, s.get("evidence"))).get("models"))
              if weights.get(_dict(dm).get("model")) == "api_only"]
     return bool(roles) and all(r in STUDIED_ROLES for r in roles)
 
@@ -322,14 +333,14 @@ OWN_SUPPORT = {"evidence", "evidence_unspecified", "formal_checked", "formal_unc
 CITED_KEYS = {"cited", "cited_quoted", "cited_text", "cited_full_text", "cited_claim"}
 
 
-def _instances(doc, c, by_id, public_record, evidence, warned, cited=None, warrants=None):
+def _instances(doc, c, by_id, public_record, evidence, warned, warrants=None):
     """The problems of one claim itself: [(check, key, cost, objects, args)]. `warned` is the set of (rule, where) of
     the validator's warnings, or None when they were not given."""
     out = []
     cid = c.get("id")
     formal = c.get("type") == "formal"
 
-    key, cost = _support_cost(c, by_id, evidence, doc, cited, warrants)
+    key, cost = _support_cost(c, by_id, evidence, doc, warrants)
     if key is None:
         cost = CHECKS["support_kind"]["costs"]["unstated"]
     if cost:
@@ -418,15 +429,19 @@ def _instances(doc, c, by_id, public_record, evidence, warned, cited=None, warra
 
     if not formal and not _dict(c.get("scope")):
         out.append(("no_scope", cid, CHECKS["no_scope"]["costs"]["missing"], [cid], {}))
-    prior_missing = False
-    if c.get("role") == "principal" and c.get("novelty") not in ("not_applicable", "synthesis"):   # 0.6: synthesis
+    prior = CHECKS["no_prior_work"]["costs"]
+    if c.get("role") != "principal":
+        pass
+    elif not _list(doc.get("references")):          # 0.10: what no_references charged (0.7), whatever the novelty
+        out.append(("no_prior_work", cid, prior["no_references"], [cid], {"what": "the claimset cites no work"}))
+    elif c.get("novelty") not in ("not_applicable", "synthesis"):                               # 0.6: synthesis
         outside = any(isinstance(r, dict) and r.get("id_type") != "local" for r in _list(c.get("relations")))
         cited = any(isinstance(s, dict) and s.get("kind") == "cited" for s in _list(c.get("support")))
-        if not (outside or cited):
-            prior_missing = True
-            out.append(("no_prior_work", cid, CHECKS["no_prior_work"]["costs"]["missing"], [cid], {}))
-    if c.get("role") == "principal" and not prior_missing and not _list(doc.get("references")):   # 0.7
-        out.append(("no_references", cid, CHECKS["no_references"]["costs"]["missing"], [cid], {}))
+        rests = any(isinstance(d, str) and d not in by_id and is_cited_claim(d, doc)                # 0.10
+                    for d in _list(c.get("depends_on")))
+        if not (outside or cited or rests):
+            out.append(("no_prior_work", cid, prior["unrelated"], [cid],
+                        {"what": "it relates to none of the works the claimset cites"}))
     if warned is not None:
         unsourced = not formal and ("W17", f"claims:{cid}.statement") in warned
     else:
@@ -538,19 +553,19 @@ def _result(agg):
 
 def score(doc, warnings=None, cited=None):
     """The Support scores of a published claimset (RUBRIC.md §2–5), given the validator's warnings for it when
-    they are available (its validation report), and `cited`, the scores on EntryLib of the published claims the file
-    cites ({global claim ID as the file writes it: score}), when the site supplies them (§3.1)."""
+    they are available (its validation report). `cited`, the scores on EntryLib of the published claims the file cites
+    ({global claim ID: score}), is accepted as the site supplies it, and from 0.10 changes no cost: a cited claim costs
+    the claim citing it nothing (§3.1)."""
     claims = [c for c in _list(doc.get("claims")) if isinstance(c, dict) and isinstance(c.get("id"), str)]
     by_id = {c["id"]: c for c in claims}
-    evidence = {e.get("id"): e for e in _list(doc.get("evidence")) if isinstance(e, dict)}
+    evidence = {e["id"]: e for e in _list(doc.get("evidence")) if isinstance(e, dict) and isinstance(e.get("id"), str)}
     warned = None if warnings is None else {(_dict(w).get("rule"), _dict(w).get("where")) for w in _list(warnings)}
-    warrants = {w.get("id"): w for w in _list(doc.get("warrants")) if isinstance(w, dict)}
+    warrants = {w["id"]: w for w in _list(doc.get("warrants")) if isinstance(w, dict) and isinstance(w.get("id"), str)}
     rests_on = {c["id"]: _rests_on(c, evidence, warrants) for c in claims}
     public_record = _public_record(doc)
-    own = {c["id"]: _instances(doc, c, by_id, public_record, evidence, warned, cited, warrants)
+    own = {c["id"]: _instances(doc, c, by_id, public_record, evidence, warned, warrants)
            for c in claims if not is_assumption(c)}
-    background = {c["id"] for c in claims
-                  if _support_cost(c, by_id, evidence, doc, cited, warrants)[0] in OWN_SUPPORT}
+    background = {c["id"] for c in claims if _support_cost(c, by_id, evidence, doc, warrants)[0] in OWN_SUPPORT}
     cap = CHECKS["support_kind"]["background_max"]
     limited = {c["id"] for c in claims if any(not _restated(lim, warned) for lim in _limitations_of(doc, c))}
     for c in claims:                                            # no_limitation (§3.5): nothing it rests on declares one
