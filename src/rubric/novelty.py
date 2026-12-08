@@ -54,18 +54,32 @@ def _concept(global_id):
     return re.split(r"[@#]", global_id, maxsplit=1)[0] if isinstance(global_id, str) else ""
 
 
+def _list(x):
+    return x if isinstance(x, list) else []
+
+
+def _unversioned(global_id):
+    """entrylib:2026.000014@v2#C3 -> entrylib:2026.000014#C3"""
+    return re.sub(r"@v\d+(?=#|$)", "", global_id)
+
+
 def novelty(claim, matches, concept=None, references=None):
     """The claim's novelty label and the close-match check: check is "none" (no close match on EntryLib),
-    "acknowledged" (close matches, all related to or cited by the claim) or "unacknowledged"; matches lists the close
-    ones, each with its similarity and whether it is acknowledged. Matches from the claim's own claimset (`concept`) are
-    ignored. `references` are the file's, for cited support that names a reference (from 0.6)."""
+    "acknowledged" (close matches, all related to, cited by or rested on by the claim) or "unacknowledged"; matches
+    lists the close ones, each with its similarity and whether it is acknowledged. Matches from the claim's own
+    claimset (`concept`) are ignored. `references` are the file's, for cited support that names a reference (from 0.6).
+    From 0.10 a claim its `depends_on` names (a cited claim, claimset v0.48) is acknowledged too, and claims are
+    compared with or without their version."""
     label = claim.get("novelty")
-    targets = {r.get("target") for r in claim.get("relations") or [] if isinstance(r, dict)}
-    refs = {r.get("id"): r.get("target") for r in references or [] if isinstance(r, dict)}
-    targets |= {s.get("target") if s.get("target") else refs.get(s.get("reference"))
-                for s in claim.get("support") or [] if isinstance(s, dict) and s.get("kind") == "cited"}
-    targets.discard(None)
-    targets |= {_concept(t) for t in targets}
+    named = [r.get("target") for r in _list(claim.get("relations")) if isinstance(r, dict)]
+    refs = {r.get("id"): r.get("target") for r in _list(references) if isinstance(r, dict)
+            and isinstance(r.get("id"), str)}
+    named += [s.get("target") if s.get("target") else refs.get(s.get("reference"))
+              for s in _list(claim.get("support")) if isinstance(s, dict) and s.get("kind") == "cited"
+              and isinstance(s.get("reference"), (str, type(None)))]
+    named += _list(claim.get("depends_on"))                                                       # 0.10
+    targets = {t for t in named if isinstance(t, str)}
+    targets |= {_concept(t) for t in targets} | {_unversioned(t) for t in targets}
     close = []
     for m in matches or []:
         gid = m.get("claim") if isinstance(m, dict) else None
@@ -74,7 +88,7 @@ def novelty(claim, matches, concept=None, references=None):
         s = similarity(claim.get("statement"), m.get("statement"))
         if s >= CLOSE:
             close.append({"claim": gid, "similarity": round(s, 2),
-                          "acknowledged": gid in targets or _concept(gid) in targets})
+                          "acknowledged": bool({gid, _unversioned(gid), _concept(gid)} & targets)})
     close.sort(key=lambda m: -m["similarity"])
     check = ("none" if not close else "acknowledged" if all(m["acknowledged"] for m in close)
              else "unacknowledged")
@@ -86,7 +100,7 @@ def assess(doc, find=None, warnings=None, cited=None):
     Each principal claim is compared with the published claims that find(statement) returns ([{"claim", "statement"}],
     supplied by the caller: the portal's search, or EntryLib's public search); `checked` says whether it was. Without
     `find` nothing is compared and every `checked` is false. `warnings` are the claimset validator's, and `cited` the
-    scores of the published claims the file cites, as for score()."""
+    scores of the published claims the file cites, accepted as by score() (from 0.10 they change no cost)."""
     from .score import entry_of, score
     result = score(doc, warnings, cited)
     concept = entry_of(doc).get("id")

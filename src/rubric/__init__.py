@@ -3,8 +3,9 @@ rules from the claimset file, and the novelty close-match check.
 
     score(doc, warnings=None, cited=None)
                                   -> the scores of a claimset: claims, claimset, problems (see score.py); warnings
-                                     are the claimset validator's for the file (its validation report), cited the
-                                     scores on EntryLib of the published claims it cites ({global claim ID: score})
+                                     are the claimset validator's for the file (its validation report); cited, the
+                                     scores on EntryLib of the published claims it cites ({global claim ID: score}),
+                                     is accepted and from 0.10 changes no cost
     assess(doc, find=None, warnings=None, cited=None)
                                   -> score() with novelty, comparing principal claims with what find() returns
     novelty(claim, matches, ...)  -> a claim's novelty label and close-match result (see novelty.py)

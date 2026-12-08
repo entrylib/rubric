@@ -22,8 +22,8 @@ and what would raise it.
 - **Novelty**, as a label: the authors' own (no prior work found, extension, replication, refutation, synthesis), with a check
   for close matches among the claims already published on EntryLib that the claimset does not acknowledge.
 
-The scores rest only on the claimset file, the claimset validator's warnings for it, the EntryLib scores of the
-published claims it cites, and, for novelty, the published claims it is compared with. They
+The scores rest only on the claimset file, the claimset validator's warnings for it, and, for novelty, the published
+claims it is compared with. A claim the file cites from another EntryLib entry is scored in that entry, not again here. They
 check the record, not the science: a band says how well the record supports a claim, never whether the claim is true.
 
 The rules, with every check and its cost: [RUBRIC.md](https://github.com/entrylib/rubric/blob/main/RUBRIC.md),
@@ -61,8 +61,8 @@ print(rubric.report(scores))                         # every problem, what it co
 ```
 
 - `rubric.score(doc, warnings=None, cited=None)`: the scores. `warnings` are the claimset validator's for the file
-  (`claimset.validate.validate(doc, published=True).warnings`); two checks use them. `cited` maps the global IDs of
-  claims published on EntryLib that the file cites, as it writes them, to their scores there; the site supplies them.
+  (`claimset.validate.validate(doc, published=True).warnings`); two checks use them. `cited`, the scores on EntryLib of
+  the published claims the file cites, is accepted as the site supplies it and, from rubric 0.10, changes no cost.
 - `rubric.report(scores, biggest_n=0, name="Support")`: the scores as plain text, for authors and their agents.
 - `rubric.assess(doc, find=None, warnings=None, cited=None)`: the scores with novelty; `find(statement)` returns the published
   claims to compare with.
