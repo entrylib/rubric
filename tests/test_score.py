@@ -527,6 +527,22 @@ class TestReview(unittest.TestCase):
         for read in ("full_text", "abstract", "secondary"):
             self.assertLessEqual(self.review(read).get("support_kind", 0), unsaid, read)
 
+    def test_extracts_on_the_support_entry(self):
+        """Review 0.2 (claimset v0.49): an extract is on the `cited` support entry it belongs to, which names its work
+        and locator; it counts as the same extract on the claim did in 0.1."""
+        quoted = {"exact": "the squared error scoring function is consistent for the mean", "artefact": "A2"}
+        for extract, cost in ((quoted, 0), ({"text": "squared error is consistent"}, 5), (None, 15)):
+            c = claim(support=[{"kind": "cited", "reference": "B1", "locator": "Section 5"}], planning="exploratory",
+                      type="methodological", ext={"review": {"kind": "summary"}})
+            if extract:
+                c["support"][0]["ext"] = {"review": {"extracts": [extract]}}
+            d = doc(c)
+            d["references"] = [{"id": "B1", "target": "10.1198/jasa.2011.r10138", "id_type": "doi",
+                                "ext": {"review": {"read": "full_text"}}}]
+            d["artefacts"].append({"id": "A2", "kind": "data", "reference": "B1"})
+            with self.subTest(extract=extract):
+                self.assertEqual(problems(rubric.score(d)).get("support_kind", 0), cost)
+
     def test_an_extract_for_another_work_does_not_count(self):
         self.assertEqual(self.review("full_text", {"reference": "B2", "exact": "x", "artefact": "A2"})["support_kind"], 15)
 

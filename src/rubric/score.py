@@ -207,13 +207,15 @@ def _cited_target(s, doc):
 
 def _cited_key(c, s, doc):
     """§3.1 (0.5): the cost key of a `cited` support entry, from how its work was read (the reference's
-    `ext.review.read`) and the passages the claim gives for it (`ext.review.extracts`)."""
+    `ext.review.read`) and the passages the claim gives for it: on the support entry (`ext.review.extracts`, review
+    0.2, claimset v0.49), or, in review 0.1, on the claim, each naming its reference."""
     rid = s.get("reference")
     ref = next((r for r in _list(doc.get("references")) if isinstance(r, dict) and r.get("id") == rid), None)
     if not isinstance(rid, str) or _review(ref).get("read") != "full_text":
         return "cited"
     arts = {a.get("id") for a in _list(doc.get("artefacts")) if isinstance(a, dict)}
-    extracts = [e for e in _list(_review(c).get("extracts")) if isinstance(e, dict) and e.get("reference") == rid]
+    extracts = ([e for e in _list(_review(c).get("extracts")) if isinstance(e, dict) and e.get("reference") == rid]
+                + [e for e in _list(_review(s).get("extracts")) if isinstance(e, dict)])          # review 0.2
     if any(_text(e.get("exact")) and isinstance(e.get("artefact"), str) and e["artefact"] in arts for e in extracts):
         return "cited_quoted"
     if any(_text(e.get("text")) or _text(e.get("exact")) for e in extracts):
