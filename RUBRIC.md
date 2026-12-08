@@ -1,4 +1,4 @@
-# EntryLib scoring rubric, v0.9
+# EntryLib scoring rubric, v0.10
 
 How EntryLib scores the claimsets it publishes. This document is normative: the scorer (`src/rubric/`) implements it, and the costs in `src/rubric/rubric.json` are the ones stated here. Every score records the rubric version it was computed under.
 
@@ -19,7 +19,7 @@ In this version every score is computed by rules from the published claimset fil
 
 ## 2. Support of a claim
 
-A claim starts at 100. Each **problem** found by the checks below costs points. The claim's score is 100 minus the costs of its problems and of the problems of every claim it rests on, `depends_on` and `assumptions`, followed to the end, with each problem counted once. It is never below 0. A problem a claim has from what it rests on is **inherited**: it lowers the claim like its own, and is reported with the claim it arises in (§4.3).
+A claim starts at 100. Each **problem** found by the checks below costs points. The claim's score is 100 minus the costs of its problems and of the problems of every claim it rests on, followed to the end, with each problem counted once. A claim rests on the claims its `depends_on` and `assumptions` name and, from 0.10, on the assumptions of the evidence its support names (formal evidence lists a theorem's conditions in its `assumptions`, claimset §3.4) and on the `premises` of its warrants (the warrant a claim or its `argument` support names, claimset §3.5). The score is never below 0. A problem a claim has from what it rests on is **inherited**: it lowers the claim like its own, and is reported with the claim it arises in (§4.3).
 
 **Background** (from 0.5). A claim with support of its own (evidence or a proof, §3.1) often rests on earlier work too: an ARIMA study on the conditions under which ARIMA forecasts are optimal, a measurement on its instrument's calibration. Stating such a premise, as a claim with `cited` support that the claim's `depends_on` names, tells a reader what the finding needs; leaving it out hides it. So a claim with support of its own pays for the `cited` support of what it rests on at most what an unchecked assumption costs (3, `unchecked_assumption`), and nothing when the premise quotes its passage from a work read in full or cites a published claim that scores 97 or more (§3.1). The premise keeps its own score. A claim whose own support is an argument from such premises, as a review's recommendation is, pays for them in full: they are what it rests on, not its background.
 
@@ -60,7 +60,7 @@ The group is named `support` in `rubric.json` and in the scores, after the claim
 | `cited`, a claim published on EntryLib (below) | 100 minus its score there, at most 20 |
 | `cited` | 20 |
 | `consensus` | 25 |
-| `argument` from claims the file scores (the claim's `depends_on` names a claim that is not an assumption) | 10 |
+| `argument` from claims the file scores (the claim's `depends_on`, or from 0.10 the `premises` of its warrants, name a claim that is not an assumption) | 10 |
 | `argument` | 30 |
 | `expert_judgement` | 45 |
 | `unstated` | 70 |
@@ -80,7 +80,7 @@ An argument from claims the file scores costs less than an argument alone: the p
 
 ### 3.2 Plan
 
-A claim is **planned** when its `planning` is `confirmatory`, `confirmatory_with_deviations` or `planned_estimate` (a value whose estimation a plan fixed in advance, claimset v0.42 §3.3.3); it then costs nothing for being exploratory. A plan never costs more than no plan. Every planned test or estimate scores at least as high as the same claim unplanned, so the problems of a claim's plan together (`plan_anchor`, `plan_deviations`, `plan_flags`) cost at most what the same claim would cost unplanned; beyond that they are cut, the costliest kept first.
+A claim is **planned** when its `planning` is `confirmatory`, `confirmatory_with_deviations` or `planned_estimate` (a value whose estimation a plan fixed in advance, claimset v0.42 §3.3.3); it then costs nothing for being exploratory. A plan never costs more than no plan. Every planned test or estimate scores at least as high as the same claim unplanned, so the problems of a claim's plan together (`plan_anchor`, `plan_deviations`, `plan_flags`, and from 0.10 the limitations that record its deviations) cost at most what the same claim would cost unplanned; beyond that they are cut, the costliest kept first.
 
 - `exploratory_inference`: a claim of type `associational`, `causal`, `mechanistic` or `predictive` whose `planning` is `exploratory` (or absent, when the claim is not principal). What lowers its Support is selection a reader cannot see: a result picked from many tries. Cost 5 when the claimset's lab record (`study.exploration.lab_record`) is public, so every run can be seen; 15 otherwise.
 - `exploratory_principal`: a principal claim of any other type except `formal` whose `planning` is `exploratory`. Which measurements a claimset reports first is a selection too, smaller than an inference's. Cost 3 when the lab record is public; 5 otherwise. Claims that are not principal cost nothing for being exploratory: a measurement that supports another claim is not a finding of its own.
@@ -93,13 +93,15 @@ A claim is **planned** when its `planning` is `confirmatory`, `confirmatory_with
 
   Together they cost at most what `exploratory_principal` would. A review whose protocol was recorded before its searches, with no flag, costs nothing here.
 - `plan_anchor`: a planned claim, or a designed exploration (from 0.9), whose `planned_at_anchor` is `git_remote` costs 2; `none` (or absent) costs 10. `platform`, `rfc3161` and `registry` cost nothing.
-- `plan_deviations`: `planning: confirmatory_with_deviations` costs 5. The deviations themselves are limitations (§3.5).
-- `plan_flags`: each flag in the claim's `test.flags` or `estimate.flags` (set by the lab record, e.g. `code_changed_after_plan`, `diagnostic_missing`, `exploration_data_reused`) costs 5; several are repeated problems (§3.6): 5, then 2, then 1 for each further flag. A limitation that affects the claim and names, in its statement, the plan the flags come from (the test's or estimate's `lab_plan`, such as `PL4` or `PL4.R2`) explains them: the claim pays the larger of the flags and that limitation, not both (from 0.8). Explaining a flag therefore never costs more than leaving it unexplained; only rerunning the test as planned removes it.
+- `plan_deviations`: `planning: confirmatory_with_deviations` costs 5. Each deviation is recorded as a limitation of category `deviation` that affects the claim (claimset §3.3.3); lab records exported before it wrote category `analytic_flexibility` with a statement beginning "Lab run … deviated from plan …", and the rubric reads such a limitation as a deviation too. From 0.10 a deviation is charged once, as a problem of the plan: the claim pays the larger of `plan_deviations` and its deviation limitations together (counted as in §3.6), not both, and the deviation limitations of a planned claim are among its plan's problems, within the cap above. Before, the limitation was added to `plan_deviations` and fell outside the cap.
+- `plan_flags`: each flag in the claim's `test.flags` or `estimate.flags` (set by the lab record, e.g. `code_changed_after_plan`, `diagnostic_missing`, `exploration_data_reused`), and from 0.10 each flag an extension of the claimset format sets on the test (`ext.qualitative.test_flags`: `coded_before_plan`, `codebook_changed_after_plan`), costs 5; several are repeated problems (§3.6): 5, then 2, then 1 for each further flag. A limitation that affects the claim and names, in its statement, the plan the flags come from (the test's or estimate's `lab_plan`, such as `PL4` or `PL4.R2`) explains them: the claim pays the larger of the flags and that limitation, not both (from 0.8). Explaining a flag therefore never costs more than leaving it unexplained; only rerunning the test as planned removes it.
 
 ### 3.3 Checkable
 
-- `verifiability`: `audit_only` costs 10; `unverifiable` costs 45 (claimset §5).
-- `verifiability_flags`: each of the claim's `verifiability_flags` costs 5; several are repeated problems (§3.6). `unstated_support` and `unanchored_plan` are not counted here: `support_kind` and `plan_anchor` already count them. `api_model_dependency` is not counted when every model with `weights: api_only` in the evidence the claim's support names has the role `subject` or `baseline` there (claimset §3.4): the model is what is studied, not a tool of the analysis, and a study of it cannot use another.
+The platform derives a claim's verifiability and its flags from the claim's record (claimset §5), so some of their causes are charged by other checks already. Each cause is charged once: these two checks count only what no other check counts.
+
+- `verifiability`: `audit_only` costs 10; `unverifiable` costs 45 (claimset §5). From 0.10, when the claim's strongest support is `unstated` or `expert_judgement` (§3.1), the level is not counted for that support, which `support_kind` already charges at 70 or 45: the claim then pays 45 only when material its support names (the evidence and artefacts its support entries name, their artefacts, and the data a figure among them plots) is `unavailable`, 10 when such material is at `audit` or `author_only`, and nothing otherwise.
+- `verifiability_flags`: each of the claim's `verifiability_flags` costs 5; several are repeated problems (§3.6). `unstated_support` and `unanchored_plan` are not counted here: `support_kind` and `plan_anchor` already count them. From 0.10 `lab_record_withheld` is not counted when the claim pays `exploratory_inference`, `exploratory_principal`, `planning_unstated` or `review_search` at its cost for a lab record that is not public (§3.2): that cost already counts the withheld record. `api_model_dependency` is not counted when every model with `weights: api_only` in the evidence the claim's support names has the role `subject` or `baseline` there (claimset §3.4): the model is what is studied, not a tool of the analysis, and a study of it cannot use another.
 
 ### 3.4 Context
 
@@ -110,7 +112,7 @@ A claim is **planned** when its `planning` is `confirmatory`, `confirmatory_with
 
 ### 3.5 Open problems
 
-- `limitation`: each limitation that `affects` the claim (claimset §3.9). Declaring a limitation never costs more than declaring none (`no_limitation`, below), and less than the same problem found by a reviewer will cost (issue #1).
+- `limitation`: each limitation that affects the claim (claimset §3.9): one whose `affects` names the claim or, from 0.10, one the claim lists in its `limitations`. Files of claimset v0.47 and earlier record the link in both directions, and v0.48 in `affects` only; either direction counts. A limitation that records a deviation from the claim's plan is counted with the plan (§3.2, `plan_deviations`). Declaring a limitation never costs more than declaring none (`no_limitation`, below), and less than the same problem found by a reviewer will cost (issue #1).
 
   | Impact | `none` | `partial` | `addressed` |
   |---|---|---|---|
@@ -120,8 +122,8 @@ A claim is **planned** when its `planning` is `confirmatory`, `confirmatory_with
   | `reduces_transferability` | 1 | 0 | 0 |
 
   Several limitations of one claim, its own and those it inherits, are repeated problems (§3.6), so together they cost less than twice the costliest: below 20. A limitation that only restates the claimset's declared competing interest (the validator's warning 46) costs nothing: the declaration is shown with the entry, and who did the work is for readers to weigh, not a threat to a claim.
-- `no_limitation`: a principal claim, not `formal`, that no limitation affects, neither its own nor one of what it rests on, costs 10. Every finding has limits; a claim that declares none leaves a reader to find them.
-- `unchecked_assumption`: each assumption in the claim's `assumptions` whose `check` is `unchecked` costs 3; several are repeated problems (§3.6). `tested`, `sensitivity_analysed` and `untestable` cost nothing.
+- `no_limitation`: a principal claim, not `formal`, that no limitation affects (in either direction, as for `limitation`), neither its own nor one of what it rests on, costs 10. Every finding has limits; a claim that declares none leaves a reader to find them.
+- `unchecked_assumption`: each assumption the claim relies on whose `check` is `unchecked` costs 3: one in the claim's `assumptions` or, from 0.10, in the `assumptions` of the evidence its support names (a formal proof's theorem conditions, claimset §3.4); several are repeated problems (§3.6). `tested`, `sensitivity_analysed` and `untestable` cost nothing.
 
 ### 3.6 Counting
 
@@ -199,6 +201,10 @@ A novelty number, from a literature search, comes with the reviewer (issue #1).
 ## 7. Versions
 
 A change of a cost, a band, a check or a rule is a new version of this rubric, listed below with what changed. Provisional scores are recomputed under the current version.
+
+- **0.10** (2026-12): from an audit of the claimset format for facts recorded twice, each charged once and each read wherever the file records it.
+  - Charged once. The verifiability level is not counted for support that `support_kind` already charges (§3.3): `unstated` support cost 70 + 45, now 70; `expert_judgement` alone 45 + 45, now 45, unless the material its support names is unavailable or held for audit. The flag `lab_record_withheld` is not counted on a claim whose exploratory cost already counts the withheld lab record (15 + 5, now 15). A deviation from a plan cost `plan_deviations` (5) plus its limitation (6 as the lab record exported it), outside the cap on a plan's problems; the claim now pays the larger, within the cap (§3.2).
+  - Read wherever recorded. A limitation the claim lists in its `limitations`, and not in the limitation's `affects`, cost nothing and left `no_limitation` (10) charged; it now counts (§3.5). The assumptions of the evidence a claim's support names, and the premises of its warrants, are followed as the claim's own `assumptions` and `depends_on` are (§2): an unchecked theorem condition costs 3, and an argument whose premises only its warrant lists costs 10 where it cost 30 (§3.1). The flags of the qualitative extension (`coded_before_plan`, `codebook_changed_after_plan`) cost as the core's test flags do (`plan_flags`, §3.2), where they cost nothing.
 
 - **0.9**, names only (package 0.9.1, 2026-12-04): the score of the whole claimset is given under `claimset` (`scores["claimset"]`, and the report's line `CLAIMSET:`), where it was `paper`, and the rubric reads files of claimset v0.47, whose `paper` object is split into `study` and `entry` (§1). In EntryLib's words, a claimset becomes an entry once published, and a paper is a source publication. No cost, band, check or rule changed, so the rubric version stays 0.9 and no score moves.
 - **0.9** (2026-12): planning, as claimset v0.46 records it (§3.2). An exploration designed by a plan recorded before its runs, with a public lab record, costs an inference 2 and other claims nothing (`exploratory_designed`), where it cost 5 and 3; its plan's anchor counts as a planned claim's. A principal claim that states no planning is shown as such (`planning_unstated`), at the cost it paid as exploratory, so no score of a file that states its planning moves.

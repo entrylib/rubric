@@ -94,6 +94,78 @@ def is_assumption(c):
     return bool(kinds) and all(k == "assumption" for k in kinds)
 
 
+def _warrant_premises(c, warrants):
+    """The premises of the warrants a claim names, as its own `warrant` or on a support entry (claimset §3.5)."""
+    ids = [c.get("warrant")] + [s.get("warrant") for s in _list(c.get("support")) if isinstance(s, dict)]
+    return [p for w in ids if isinstance(w, str) for p in _list(_dict(warrants.get(w)).get("premises"))
+            if isinstance(p, str)]
+
+
+def _assumptions(c, evidence):
+    """The assumptions a claim relies on: its own `assumptions` and, from 0.10, those of the evidence its support names
+    (formal evidence lists a theorem's conditions there, claimset §3.4)."""
+    out = []
+    named = _list(c.get("assumptions")) + [a for s in _list(c.get("support")) if isinstance(s, dict)
+                                           for a in _list(_dict(evidence.get(s.get("evidence"))).get("assumptions"))]
+    for a in named:
+        if isinstance(a, str) and a not in out:
+            out.append(a)
+    return out
+
+
+def _rests_on(c, evidence, warrants):
+    """The IDs a claim rests on (§2): its `depends_on` and assumptions, and from 0.10 its evidence's assumptions and its
+    warrants' premises. IDs that are not this file's claims (a cited claim, claimset v0.48) are left to the caller."""
+    return ([d for d in _list(c.get("depends_on")) if isinstance(d, str)] + _assumptions(c, evidence)
+            + _warrant_premises(c, warrants))
+
+
+def _limitations_of(doc, c):
+    """The limitations that affect a claim (§3.5): those whose `affects` names it and, from 0.10, those it lists in its
+    own `limitations` (claimset v0.47 and earlier record both directions; v0.48 only `affects`)."""
+    own = {x for x in _list(c.get("limitations")) if isinstance(x, str)}
+    return [lim for lim in _list(doc.get("limitations")) if isinstance(lim, dict)
+            and (c.get("id") in _list(lim.get("affects")) or lim.get("id") in own)]
+
+
+#: A deviation limitation as lab records exported it before they wrote category `deviation` (§3.2, 0.10).
+EXPORTED_DEVIATION = re.compile(r"^\s*Lab run \S+ deviated from plan ")
+
+
+def _deviation(lim):
+    """Whether a limitation records a deviation from a plan (claimset §3.3.3)."""
+    return lim.get("category") == "deviation" or (
+        lim.get("category") == "analytic_flexibility" and isinstance(lim.get("statement"), str)
+        and EXPORTED_DEVIATION.match(lim["statement"]) is not None)
+
+
+def _material_level(c, doc, evidence):
+    """§3.3 (0.10): the verifiability level the material a claim's support names gives on its own: "unverifiable" when
+    some of it is unavailable, "audit_only" when some is held for audit or by the authors only, else None."""
+    artefacts = {a.get("id"): a for a in _list(doc.get("artefacts")) if isinstance(a, dict)}
+    levels, queue, seen = [], [], set()
+    for s in _list(c.get("support")):
+        if not isinstance(s, dict):
+            continue
+        queue += _list(s.get("artefacts"))
+        e = evidence.get(s.get("evidence")) if isinstance(s.get("evidence"), str) else None
+        if isinstance(e, dict):
+            levels.append(_dict(e.get("availability")).get("level"))
+            queue += _list(e.get("artefacts")) + [e.get("proof_artefact")]
+    while queue:
+        aid = queue.pop()
+        if not isinstance(aid, str) or aid in seen or aid not in artefacts:
+            continue
+        seen.add(aid)
+        levels.append(_dict(artefacts[aid].get("availability")).get("level"))
+        queue.append(artefacts[aid].get("underlying_data"))
+    if "unavailable" in levels:
+        return "unverifiable"
+    if "audit" in levels or "author_only" in levels:
+        return "audit_only"
+    return None
+
+
 def _public_record(doc):
     rid = _dict(study_of(doc).get("exploration")).get("lab_record")
     for a in _list(doc.get("artefacts")):
@@ -144,7 +216,7 @@ def _text(x):
     return isinstance(x, str) and bool(x.strip())
 
 
-def _support_cost(c, by_id, evidence, doc, cited=None):
+def _support_cost(c, by_id, evidence, doc, cited=None, warrants=None):
     """The key and cost of the claim's strongest support (§3.1): (key, cost), or (None, None) when it has none.
     `cited` maps the global IDs of claims published on EntryLib to their scores there, as the site supplies them."""
     costs = dict(CHECKS["support_kind"]["costs"])
@@ -168,7 +240,8 @@ def _support_cost(c, by_id, evidence, doc, cited=None):
             key = ("formal_checked" if v in ("machine_checked", "agent_checked", "peer_checked")
                    else "formal_disputed" if v == "disputed" else "formal_unchecked")
         elif kind == "argument":
-            premises = [by_id.get(d) for d in _list(c.get("depends_on")) if isinstance(d, str)]
+            premises = [by_id.get(d) for d in _list(c.get("depends_on")) + _warrant_premises(c, warrants or {})
+                        if isinstance(d, str)]
             key = "argument_from_claims" if any(p and not is_assumption(p) for p in premises) else "argument"
         elif kind in costs:
             key = kind
@@ -249,14 +322,14 @@ OWN_SUPPORT = {"evidence", "evidence_unspecified", "formal_checked", "formal_unc
 CITED_KEYS = {"cited", "cited_quoted", "cited_text", "cited_full_text", "cited_claim"}
 
 
-def _instances(doc, c, by_id, public_record, evidence, warned, cited=None):
+def _instances(doc, c, by_id, public_record, evidence, warned, cited=None, warrants=None):
     """The problems of one claim itself: [(check, key, cost, objects, args)]. `warned` is the set of (rule, where) of
     the validator's warnings, or None when they were not given."""
     out = []
     cid = c.get("id")
     formal = c.get("type") == "formal"
 
-    key, cost = _support_cost(c, by_id, evidence, doc, cited)
+    key, cost = _support_cost(c, by_id, evidence, doc, cited, warrants)
     if key is None:
         cost = CHECKS["support_kind"]["costs"]["unstated"]
     if cost:
@@ -268,22 +341,28 @@ def _instances(doc, c, by_id, public_record, evidence, warned, cited=None):
     t = c.get("type")
     a_type = ("An " if t[0] in "aeiou" else "A ") + t if isinstance(t, str) and t else "A"
     designed = planning == "exploratory" and public_record and isinstance(c.get("exploration"), dict)   # 0.9
+    withheld_counted = False       # 0.10: an exploratory cost that already counts a lab record that is not public
     if planning in (None, "exploratory") and not designed:
         cost = _unplanned_cost(c, public_record)
         if cost and "review" in _dict(c.get("ext")) and t not in INFERENTIAL:
             out += _capped(_review_search(doc, cid, public_record), cost)
+            withheld_counted = not public_record and not _list(_review(study_of(doc)).get("searches"))
         elif cost and planning is None and c.get("role") == "principal":                      # 0.9
             out.append(("planning_unstated", cid, cost, [cid], {"record": record}))
+            withheld_counted = not public_record
         elif t in INFERENTIAL:
             out.append(("exploratory_inference", cid, cost, [cid], {"type": a_type, "record": record}))
+            withheld_counted = not public_record
         elif cost:
             out.append(("exploratory_principal", cid, cost, [cid], {"type": t or "", "record": record}))
+            withheld_counted = not public_record
     plan = []
     if designed:
         cost = CHECKS["exploratory_designed"]["costs"]["inference" if t in INFERENTIAL else "other"]
         if cost:
             plan.append(("exploratory_designed", cid, cost, [cid], {"type": a_type}))
-    if planning in PLANNED or designed:
+    planned = planning in PLANNED or designed
+    if planned:
         anchor = c.get("planned_at_anchor")
         costs = CHECKS["plan_anchor"]["costs"]
         if anchor == "git_remote" or anchor in (None, "none"):
@@ -293,19 +372,44 @@ def _instances(doc, c, by_id, public_record, evidence, warned, cited=None):
     if planning == "confirmatory_with_deviations":
         plan.append(("plan_deviations", cid, CHECKS["plan_deviations"]["costs"]["deviations"], [cid], {}))
     flags = [f for f in _list(_dict(c.get("test")).get("flags")) + _list(_dict(c.get("estimate")).get("flags"))
+             + _list(_dict(_dict(c.get("ext")).get("qualitative")).get("test_flags"))                   # 0.10
              if isinstance(f, str)]
     if flags:
         ch = CHECKS["plan_flags"]
         plan.append(("plan_flags", cid, sum(repeated([ch["cost_each"]] * len(flags))), [cid],
                      {"flags": ", ".join(f.replace("_", " ") for f in flags)}))
-    out += _capped(plan, _unplanned_cost(c, public_record)) if planning in PLANNED or designed else plan
+
+    lim_costs = CHECKS["limitation"]["costs"]
+    lims, deviations = [], set()
+    for lim in _limitations_of(doc, c):
+        if _restated(lim, warned):
+            continue
+        cost = _dict(lim_costs.get(lim.get("impact"))).get(lim.get("mitigation") or "none", 0)
+        if cost:
+            lims.append(("limitation", lim.get("id"), cost, [cid],
+                         {"id": lim.get("id"), "impact": str(lim.get("impact", "")).replace("_", " "),
+                          "mitigation": "not mitigated" if (lim.get("mitigation") or "none") == "none"
+                          else f"mitigation {lim.get('mitigation')}", "statement": lim.get("statement", "")}))
+            if _deviation(lim):
+                deviations.add(lim.get("id"))
+    plan, lims = _deviations_once(plan, lims, deviations)
+    if planned:                     # 0.10: a planned claim's deviations are problems of its plan, within its cap
+        plan += [i for i in lims if i[1] in deviations]
+        lims = [i for i in lims if i[1] not in deviations]
+    plan = _capped(plan, _unplanned_cost(c, public_record)) if planned else plan
+    plan_and_lims = _explained_flags(plan + lims, c, doc)
+    out += [i for i in plan_and_lims if i[0] != "limitation"]
+    lims = [i for i in plan_and_lims if i[0] == "limitation"]
 
     level = c.get("verifiability")
+    if level == "unverifiable" and key in (None, "unstated", "expert_judgement"):                       # 0.10
+        level = _material_level(c, doc, evidence)
     if level in CHECKS["verifiability"]["costs"]:
         out.append(("verifiability", cid, CHECKS["verifiability"]["costs"][level], [cid],
                     {"level": level.replace("_", " ")}))
     vflags = [f for f in _list(c.get("verifiability_flags"))
               if isinstance(f, str) and f not in ("unstated_support", "unanchored_plan")
+              and not (f == "lab_record_withheld" and withheld_counted)                                  # 0.10
               and not (f == "api_model_dependency" and _api_model_studied(c, doc, evidence))]
     if vflags:
         ch = CHECKS["verifiability_flags"]
@@ -331,21 +435,25 @@ def _instances(doc, c, by_id, public_record, evidence, warned, cited=None):
     if unsourced:
         out.append(("numbers_without_results", cid, CHECKS["numbers_without_results"]["costs"]["missing"], [cid], {}))
 
-    lim_costs = CHECKS["limitation"]["costs"]
-    for lim in _list(doc.get("limitations")):
-        if isinstance(lim, dict) and cid in _list(lim.get("affects")) and not _restated(lim, warned):
-            cost = _dict(lim_costs.get(lim.get("impact"))).get(lim.get("mitigation") or "none", 0)
-            if cost:
-                out.append(("limitation", lim.get("id"), cost, [cid],
-                            {"id": lim.get("id"), "impact": str(lim.get("impact", "")).replace("_", " "),
-                             "mitigation": "not mitigated" if (lim.get("mitigation") or "none") == "none"
-                             else f"mitigation {lim.get('mitigation')}", "statement": lim.get("statement", "")}))
-    for aid in _list(c.get("assumptions")):
+    out += lims
+    for aid in _assumptions(c, evidence):
         a = by_id.get(aid)
         if isinstance(a, dict) and a.get("check") == "unchecked":
             out.append(("unchecked_assumption", aid, CHECKS["unchecked_assumption"]["cost_each"], [cid],
                         {"id": aid, "statement": a.get("statement", "")}))
-    return _explained_flags(out, c, doc)
+    return out
+
+
+def _deviations_once(plan, lims, deviations):
+    """§3.2 (0.10): a deviation from the plan is charged once: the claim pays the larger of `plan_deviations` and the
+    limitations that record its deviations, counted together as repeated problems (§3.6), not both."""
+    flagged = [i for i in plan if i[0] == "plan_deviations"]
+    recorded = [i for i in lims if i[1] in deviations]
+    if not flagged or not recorded:
+        return plan, lims
+    if sum(repeated([i[2] for i in recorded])) >= flagged[0][2]:
+        return [i for i in plan if i[0] != "plan_deviations"], lims
+    return plan, [i for i in lims if i[1] not in deviations]
 
 
 def _explained_flags(out, c, doc):
@@ -371,16 +479,16 @@ def _restated(lim, warned):
     return warned is not None and ("W46", f"limitations:{lim.get('id')}.statement") in warned
 
 
-def _closure(cid, by_id):
-    """The claim and everything it rests on (depends_on and assumptions), followed to the end."""
+def _closure(cid, by_id, rests_on):
+    """The claim and every claim of the file it rests on (`rests_on`: {claim ID: the IDs it rests on}, §2), followed
+    to the end. An ID that names no claim of the file, such as a cited claim (claimset v0.48), is not followed."""
     seen, stack = [], [cid]
     while stack:
         x = stack.pop()
         if x in seen or x not in by_id:
             continue
         seen.append(x)
-        c = by_id[x]
-        stack.extend(i for i in _list(c.get("depends_on")) + _list(c.get("assumptions")) if isinstance(i, str))
+        stack.extend(rests_on.get(x, []))
     return seen
 
 
@@ -436,16 +544,18 @@ def score(doc, warnings=None, cited=None):
     by_id = {c["id"]: c for c in claims}
     evidence = {e.get("id"): e for e in _list(doc.get("evidence")) if isinstance(e, dict)}
     warned = None if warnings is None else {(_dict(w).get("rule"), _dict(w).get("where")) for w in _list(warnings)}
+    warrants = {w.get("id"): w for w in _list(doc.get("warrants")) if isinstance(w, dict)}
+    rests_on = {c["id"]: _rests_on(c, evidence, warrants) for c in claims}
     public_record = _public_record(doc)
-    own = {c["id"]: _instances(doc, c, by_id, public_record, evidence, warned, cited)
+    own = {c["id"]: _instances(doc, c, by_id, public_record, evidence, warned, cited, warrants)
            for c in claims if not is_assumption(c)}
-    background = {c["id"] for c in claims if _support_cost(c, by_id, evidence, doc, cited)[0] in OWN_SUPPORT}
+    background = {c["id"] for c in claims
+                  if _support_cost(c, by_id, evidence, doc, cited, warrants)[0] in OWN_SUPPORT}
     cap = CHECKS["support_kind"]["background_max"]
-    limited = {cid for lim in _list(doc.get("limitations")) if isinstance(lim, dict) and not _restated(lim, warned)
-               for cid in _list(lim.get("affects")) if isinstance(cid, str)}
+    limited = {c["id"] for c in claims if any(not _restated(lim, warned) for lim in _limitations_of(doc, c))}
     for c in claims:                                            # no_limitation (§3.5): nothing it rests on declares one
         if (c["id"] in own and c.get("role") == "principal" and c.get("type") != "formal"
-                and not limited & set(_closure(c["id"], by_id))):
+                and not limited & set(_closure(c["id"], by_id, rests_on))):
             own[c["id"]].append(("no_limitation", c["id"], CHECKS["no_limitation"]["costs"]["missing"], [c["id"]], {}))
 
     def gathered(ids):
@@ -453,7 +563,7 @@ def score(doc, warnings=None, cited=None):
         premise, background to it, at most what an unchecked assumption costs (§2, 0.5)."""
         out = []
         for x in ids:
-            for cid in _closure(x, by_id):
+            for cid in _closure(x, by_id, rests_on):
                 for i in own.get(cid, []):
                     if cid != x and x in background and i[0] == "support_kind" and i[4].get("cited"):
                         i = (i[0], i[1], min(i[2], cap), i[3], i[4])

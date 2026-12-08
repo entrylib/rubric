@@ -324,6 +324,118 @@ class TestChecks(unittest.TestCase):
         self.assertRegex(text, rf"\*\*{re.escape(rubric.VERSION)}\*\*")
 
 
+class TestOnceAndEverywhere(unittest.TestCase):
+    """0.10: each cause charged once (§3.2, §3.3), and each link read wherever the file records it (§2, §3.2, §3.5)."""
+
+    def test_the_level_is_not_counted_for_support_already_charged(self):
+        """§3.3: `unverifiable` is not added to the cost of `unstated` or `expert_judgement` support."""
+        for kind, cost in (("unstated", 70), ("expert_judgement", 45)):
+            r = rubric.score(doc(claim(support=[{"kind": kind}], verifiability="unverifiable")))
+            self.assertEqual(problems(r), {"support_kind": cost}, kind)
+        both = claim(support=[{"kind": "expert_judgement"}, {"kind": "unstated"}], verifiability="unverifiable")
+        self.assertEqual(problems(rubric.score(doc(both))), {"support_kind": 45})
+        found = problems(rubric.score(doc(claim(verifiability="unverifiable"))))      # evidence that is unavailable
+        self.assertEqual(found["verifiability"], 45)
+
+    def test_material_the_judgement_names_still_counts(self):
+        """§3.3: an expert judgement that names unavailable material, or material held for audit, still pays for it."""
+        for level, cost in (("unavailable", 45), ("audit", 10), ("author_only", 10), ("public", 0)):
+            d = doc(claim(support=[{"kind": "expert_judgement", "artefacts": ["A2"]}], verifiability="unverifiable"))
+            d["artefacts"] += [{"id": "A2", "kind": "figure", "underlying_data": "A3",
+                                "availability": {"level": "public"}},
+                               {"id": "A3", "kind": "data", "availability": {"level": level}}]
+            self.assertEqual(problems(rubric.score(d)).get("verifiability", 0), cost, level)
+
+    def test_a_withheld_lab_record_is_charged_once(self):
+        """§3.3: `lab_record_withheld` is not counted when the exploratory cost already counts the withheld record."""
+        flag = {"verifiability_flags": ["lab_record_withheld"]}
+        r = rubric.score(doc(claim(type="causal", planning="exploratory", **flag)))
+        self.assertEqual(problems(r), {"exploratory_inference": 15})
+        r = rubric.score(doc(claim(planning="exploratory", **flag)))
+        self.assertEqual(problems(r), {"exploratory_principal": 5})
+        unstated = claim(**flag)
+        del unstated["planning"]
+        self.assertEqual(problems(rubric.score(doc(unstated))), {"planning_unstated": 5})
+        confirmed = rubric.score(doc(claim(type="causal", hypothesis={"lab_event": "PL2"}, **flag)))
+        self.assertEqual(problems(confirmed), {"verifiability_flags": 5})               # nothing else counts it
+
+    def deviation(self, statement="The second run used a later data cut.", category="deviation",
+                  impact="could_bias_magnitude", mitigation="none"):
+        return {"id": "L1", "category": category, "statement": statement, "impact": impact, "mitigation": mitigation,
+                "affects": ["C1"]}
+
+    def test_a_deviation_is_charged_once(self):
+        """§3.2: a claim pays the larger of `plan_deviations` and the limitations recording its deviations."""
+        deviating = {"type": "causal", "planning": "confirmatory_with_deviations"}
+        self.assertEqual(problems(rubric.score(doc(claim(**deviating), limitations=[self.deviation()]))),
+                         {"limitation": 6})                                                # was 5 + 6
+        exported = self.deviation("Lab run RN4 deviated from plan PL2.R1: the data cut changed. Reason: an outage.",
+                                  category="analytic_flexibility")
+        self.assertEqual(problems(rubric.score(doc(claim(**deviating), limitations=[exported]))), {"limitation": 6})
+        partial = self.deviation(mitigation="partial")                                    # 3 < 5: plan_deviations
+        self.assertEqual(problems(rubric.score(doc(claim(**deviating), limitations=[partial]))),
+                         {"plan_deviations": 5})
+        other = self.deviation("Thresholds were chosen after a look at the data.", category="analytic_flexibility")
+        self.assertEqual(problems(rubric.score(doc(claim(**deviating), limitations=[other]))),
+                         {"plan_deviations": 5, "limitation": 6})                          # not a deviation: both
+
+    def test_a_deviation_is_within_the_cap_of_its_plan(self):
+        """§3.2: a planned claim's deviations count with its plan, at most what the claim would cost unplanned."""
+        lim = self.deviation(impact="could_reverse")
+        r = rubric.score(doc(claim(planning="confirmatory_with_deviations"), limitations=[lim]))
+        self.assertEqual(problems(r), {"limitation": 5})                                  # 10, cut to 5
+        r = rubric.score(doc(claim(planning="confirmatory", planned_at_anchor="none"), limitations=[lim]))
+        self.assertEqual(sum(problems(r).values()), 5)
+        unplanned = rubric.score(doc(claim(planning="exploratory"), limitations=[lim]))
+        self.assertGreaterEqual(rubric.score(doc(claim(planning="confirmatory_with_deviations"), limitations=[lim]))
+                                ["claims"]["C1"]["score"], unplanned["claims"]["C1"]["score"])
+        plain = self.deviation(category="measurement", impact="could_reverse")             # not a deviation: no cut
+        self.assertEqual(problems(rubric.score(doc(claim(), limitations=[plain]))), {"limitation": 10})
+
+    def test_a_limitation_the_claim_lists_affects_it(self):
+        """§3.5: a limitation counts whether `affects` names the claim or the claim lists it in `limitations`."""
+        lim = {"id": "L1", "impact": "could_bias_magnitude", "mitigation": "none", "affects": ["C2"]}
+        r = rubric.score(doc(claim(limitations=["L1"]), claim("C2", role="secondary"), limitations=[lim]))
+        self.assertEqual(problems(r), {"limitation": 6})
+        r = rubric.score(doc(claim(), claim("C2", role="secondary"), limitations=[lim]))
+        self.assertEqual(problems(r), {"no_limitation": 10})
+
+    def test_the_assumptions_of_formal_evidence(self):
+        """§3.5, §2: the assumptions of the evidence a claim's support names are the claim's too."""
+        a = {"id": "C9", "statement": "Let f be continuous.", "type": "formal", "role": "supporting",
+             "support": [{"kind": "assumption"}], "assumption_category": "theorem_condition", "check": "unchecked"}
+        thm = claim(type="formal", support=[{"kind": "formal_proof", "evidence": "E1"}], verification="peer_checked")
+        d = doc(thm, a)
+        d["evidence"] = [{"id": "E1", "profile": "formal", "foundation": "ZFC", "assumptions": ["C9"]}]
+        self.assertEqual(problems(rubric.score(d)), {"unchecked_assumption": 3})
+        d["claims"][1]["check"] = "untestable"
+        self.assertEqual(problems(rubric.score(d)), {})
+
+    def test_the_premises_of_a_warrant(self):
+        """§2, §3.1: a warrant's premises are followed as `depends_on` is."""
+        arg = claim(type="interpretive", support=[{"kind": "argument", "warrant": "W1"}])
+        premise = claim("C2", role="supporting", scope={})
+        d = doc(arg, premise)
+        d["warrants"] = [{"id": "W1", "reasoning": "deductive", "premises": ["C2"], "text": "C2, hence C1."}]
+        r = rubric.score(d)
+        self.assertEqual(problems(r), {"support_kind": 10, "no_scope": 10})               # argument from C2, C2's scope
+        self.assertEqual(list(r["claims"]["C1"]["inherited"].values()), [["C2"]])
+        d["warrants"][0]["premises"] = []
+        self.assertEqual(problems(rubric.score(d)), {"support_kind": 30})
+        by_claim = doc(claim(type="interpretive", warrant="W1", support=[{"kind": "argument"}]), premise)
+        by_claim["warrants"] = [{"id": "W1", "reasoning": "deductive", "premises": ["C2"], "text": "C2, hence C1."}]
+        self.assertEqual(problems(rubric.score(by_claim))["support_kind"], 10)            # the claim's own warrant
+
+    def test_the_flags_of_the_qualitative_extension(self):
+        """§3.2: `ext.qualitative.test_flags` cost as `test.flags` do."""
+        coded = claim(type="causal", test={"flags": ["code_changed_after_plan"]},
+                      ext={"qualitative": {"test_flags": ["coded_before_plan", "codebook_changed_after_plan"]}})
+        self.assertEqual(problems(rubric.score(doc(coded))), {"plan_flags": 8})            # 5 + 2 + 1
+        alone = claim(type="causal", test={}, ext={"qualitative": {"test_flags": ["coded_before_plan"]}})
+        self.assertEqual(problems(rubric.score(doc(alone))), {"plan_flags": 5})
+        self.assertEqual(problems(rubric.score(doc(claim(ext={"qualitative": {"counts": {}}})))), {})
+
+
 class TestReview(unittest.TestCase):
     """§3.1 and §3.2 (0.5): reviews, from the claimset extension `review`."""
 
