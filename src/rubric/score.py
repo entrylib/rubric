@@ -96,6 +96,26 @@ def entry_of(doc):
     return paper if isinstance(paper, dict) else _dict(doc.get("entry"))
 
 
+#: What a plan records (claimset v0.48 §3.3.3), read on each claim that names it.
+PLAN_FIELDS = ("planned_at", "planned_at_anchor", "test", "estimate", "exploration")
+
+
+def with_plans(doc):
+    """The claimset with each claim read with its plan: from claimset v0.48 a plan is written once, in `plans`, and a
+    claim names it in `plan`; the plan's time, anchor and test, estimate or exploration are the claim's, as a file of
+    an earlier version writes them on the claim (§1). A field the claim writes itself is kept. `doc` is not changed."""
+    plans = {p["id"]: p for p in _list(doc.get("plans")) if isinstance(p, dict) and isinstance(p.get("id"), str)}
+    if not plans:
+        return doc
+    claims = []
+    for c in _list(doc.get("claims")):
+        plan = _get(plans, c.get("plan")) if isinstance(c, dict) else None
+        if plan is not None:
+            c = dict({k: plan[k] for k in PLAN_FIELDS if k in plan}, **c)
+        claims.append(c)
+    return dict(doc, claims=claims)
+
+
 def is_assumption(c):
     kinds = [s.get("kind") for s in _list(c.get("support")) if isinstance(s, dict)]
     return bool(kinds) and all(k == "assumption" for k in kinds)
@@ -530,6 +550,7 @@ def score(doc, warnings=None, cited=None):
     they are available (its validation report). `cited`, the scores on EntryLib of the published claims the file cites
     ({global claim ID: score}), is accepted as the site supplies it, and from 0.10 changes no cost: a cited claim costs
     the claim citing it nothing (§3.1)."""
+    doc = with_plans(doc)
     claims = [c for c in _list(doc.get("claims")) if isinstance(c, dict) and isinstance(c.get("id"), str)]
     by_id = {c["id"]: c for c in claims}
     evidence = {e["id"]: e for e in _list(doc.get("evidence")) if isinstance(e, dict) and isinstance(e.get("id"), str)}
