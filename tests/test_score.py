@@ -305,8 +305,9 @@ class TestChecks(unittest.TestCase):
         self.assertNotIn("support_kind", problems(rubric.score(qual)))
 
     def test_an_argument_from_scored_claims(self):
-        """§3.1 (0.3): an argument from claims the file scores costs 10; from nothing, or assumptions only, 30."""
-        arg = {"support": [{"kind": "argument"}], "type": "interpretive"}
+        """§3.1 (0.3): an argument from claims the file scores costs 10; from nothing, or assumptions only, 30. From
+        0.10 the 10 is for a recommendation (a methodological claim) only."""
+        arg = {"support": [{"kind": "argument"}], "type": "methodological"}
         premise = claim("C2", role="supporting")
         assumption = {"id": "C3", "statement": "x", "type": "descriptive", "support": [{"kind": "assumption"}]}
         self.assertEqual(problems(rubric.score(doc(claim("C1", depends_on=["C2"], **arg), premise)))["support_kind"],
@@ -314,6 +315,21 @@ class TestChecks(unittest.TestCase):
         self.assertEqual(problems(rubric.score(doc(claim("C1", **arg))))["support_kind"], 30)
         self.assertEqual(problems(rubric.score(doc(claim("C1", depends_on=["C3"], **arg), assumption)))
                          ["support_kind"], 30)
+
+    def test_an_argument_is_enough_only_for_a_recommendation(self):
+        """§3.1 (0.10): an argument from claims costs 10 for a methodological claim; for any other type, 30."""
+        premise = claim("C2", role="supporting")
+        for type_, cost in (("methodological", 10), ("interpretive", 30), ("formal", 30), ("descriptive", 30),
+                            ("causal", 30), (None, 30)):
+            c = claim("C1", depends_on=["C2"], support=[{"kind": "argument"}])
+            if type_ is None:
+                del c["type"]
+            else:
+                c["type"] = type_
+            self.assertEqual(problems(rubric.score(doc(c, premise)))["support_kind"], cost, type_)
+        both = claim("C1", type="interpretive", depends_on=["C2"],
+                     support=[{"kind": "argument"}, {"kind": "simulation", "evidence": "E1", "results": ["E1.R1"]}])
+        self.assertNotIn("support_kind", problems(rubric.score(doc(both, premise))))   # evidence: the argument adds none
 
     def test_a_studied_api_model_is_not_a_dependency(self):
         """§3.3 (0.3): api_model_dependency costs nothing when the API-only model is the subject or a baseline."""
@@ -424,7 +440,7 @@ class TestOnceAndEverywhere(unittest.TestCase):
 
     def test_the_premises_of_a_warrant(self):
         """§2, §3.1: a warrant's premises are followed as `depends_on` is."""
-        arg = claim(type="interpretive", support=[{"kind": "argument", "warrant": "W1"}])
+        arg = claim(type="methodological", support=[{"kind": "argument", "warrant": "W1"}])
         premise = claim("C2", role="supporting", scope={})
         d = doc(arg, premise)
         d["warrants"] = [{"id": "W1", "reasoning": "deductive", "premises": ["C2"], "text": "C2, hence C1."}]
@@ -433,7 +449,7 @@ class TestOnceAndEverywhere(unittest.TestCase):
         self.assertEqual(list(r["claims"]["C1"]["inherited"].values()), [["C2"]])
         d["warrants"][0]["premises"] = []
         self.assertEqual(problems(rubric.score(d)), {"support_kind": 30})
-        by_claim = doc(claim(type="interpretive", warrant="W1", support=[{"kind": "argument"}]), premise)
+        by_claim = doc(claim(type="methodological", warrant="W1", support=[{"kind": "argument"}]), premise)
         by_claim["warrants"] = [{"id": "W1", "reasoning": "deductive", "premises": ["C2"], "text": "C2, hence C1."}]
         self.assertEqual(problems(rubric.score(by_claim))["support_kind"], 10)            # the claim's own warrant
 
@@ -600,7 +616,7 @@ class TestBackground(unittest.TestCase):
         self.assertEqual(rubric.score(d)["claims"]["C1"]["score"], 100)
 
     def test_an_argument_from_cited_premises_pays_in_full(self):
-        rec = claim(depends_on=["C2"], support=[{"kind": "argument", "warrant": "W1"}])
+        rec = claim(type="methodological", depends_on=["C2"], support=[{"kind": "argument", "warrant": "W1"}])
         self.assertEqual(problems(rubric.score(doc(rec, self.premise())))["support_kind"], 20)   # a review's recommendation
 
     def test_other_premises_are_not_capped(self):
@@ -633,7 +649,7 @@ class TestBackground(unittest.TestCase):
         self.assertEqual(problems(r), {})                                # related to earlier work: no no_prior_work
         self.assertEqual(r["claims"]["C1"]["inherited"], {})
         self.assertEqual(set(r["claims"]), {"C1"})                       # the cited claim is not scored here
-        arg = doc(claim(type="interpretive", depends_on=[target], support=[{"kind": "argument"}]))
+        arg = doc(claim(type="methodological", depends_on=[target], support=[{"kind": "argument"}]))
         self.assertEqual(problems(rubric.score(arg))["support_kind"], 10)   # an argument from a published claim
         d["claims"][0]["relations"] = []
         d["claims"][0]["depends_on"] = []

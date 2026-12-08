@@ -41,7 +41,7 @@ STUDIED_ROLES = {"subject", "baseline"}
 INFERENTIAL = {"associational", "causal", "mechanistic", "predictive"}
 SUPPORT_WORDS = {"evidence": "evidence",
                  "evidence_unspecified": "evidence named without the observations the claim reports",
-                 "argument_from_claims": "an argument from other claims",
+                 "argument_from_claims": "a recommendation argued from other claims",
                  "formal_checked": "a checked proof", "formal_unchecked": "an unchecked proof",
                  "formal_disputed": "a disputed proof", "cited": "cited work only",
                  "cited_text": "cited work read in full, the passage given as text without a captured copy",
@@ -253,7 +253,8 @@ def _support_cost(c, by_id, evidence, doc, warrants=None):
             named = [d for d in _list(c.get("depends_on")) + _warrant_premises(c, warrants or {}) if isinstance(d, str)]
             from_claims = any(by_id[d] and not is_assumption(by_id[d]) if d in by_id else is_cited_claim(d, doc)
                               for d in named)                                      # 0.10: a cited claim too
-            key = "argument_from_claims" if from_claims else "argument"
+            # 0.10: from claims, an argument is enough only for a recommendation (RUBRIC §3.1)
+            key = "argument_from_claims" if from_claims and c.get("type") == "methodological" else "argument"
         elif kind in costs:
             key = kind
         else:
