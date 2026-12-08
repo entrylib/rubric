@@ -126,6 +126,34 @@ class TestChecks(unittest.TestCase):
         r = rubric.score(doc(claim(type="causal", **designed)))           # without a public record it changes nothing
         self.assertEqual(problems(r), {"exploratory_inference": 15})
 
+    def test_a_plan_written_once_in_plans(self):
+        """§1 (0.10): claimset v0.48 writes a plan once, in `plans`, and a claim names it in `plan`; it is read as
+        the claim's, so each claim scores as it does with the plan written on it."""
+        lim = [{"id": "L1", "statement": "Plan PL4's script was written after the data.", "impact": "could_reverse",
+                "mitigation": "none", "affects": ["C1"]}]
+        cases = [({"type": "causal", "planned_at_anchor": "git_remote",
+                   "test": {"lab_plan": "PL4", "flags": ["code_changed_after_plan", "a"]}}, None, False),
+                 ({"type": "causal", "planned_at_anchor": "none", "estimate": {"lab_plan": "PL4"}}, lim, False),
+                 ({"type": "causal", "test": {"lab_plan": "PL4", "flags": ["a", "b"]}}, lim, False),
+                 ({"type": "causal", "planning": "exploratory", "planned_at_anchor": "git_remote",
+                   "exploration": {"lab_plan": "PL2"}}, None, True)]
+        for fields, lims, public in cases:
+            written = rubric.score(doc(claim(**fields), limitations=copy.deepcopy(lims), public_record=public))
+            c = claim(**fields)
+            plan = {"id": "G1", "planned_at": "2026-12-01T00:00:00Z"}
+            for k in ("planned_at_anchor", "test", "estimate", "exploration"):
+                if k in c:
+                    plan[k] = c.pop(k)
+            c["plan"] = "G1"
+            d = doc(c, limitations=copy.deepcopy(lims), public_record=public)
+            d["plans"] = [plan]
+            named = rubric.score(d)
+            self.assertEqual(problems(named), problems(written), fields)
+            self.assertTrue(problems(named), fields)                     # each case is charged for its plan
+            self.assertNotIn("plans", d["claims"][0])                    # the file is not changed
+            self.assertNotIn("test", d["claims"][0])
+        self.assertEqual(problems(rubric.score(dict(doc(claim(plan="G9")), plans=[]))), {})   # no such plan
+
     def test_plan(self):
         causal = {"type": "causal"}                                       # unplanned it would cost 15: no cut
         self.assertEqual(problems(rubric.score(doc(claim(planned_at_anchor="git_remote"))))["plan_anchor"], 2)
