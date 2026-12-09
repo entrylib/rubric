@@ -1,5 +1,5 @@
 {
-  "version": "0.10",
+  "version": "0.11",
   "bands": [
     {"name": "high", "label": "High", "min": 80},
     {"name": "medium", "label": "Medium", "min": 60},
@@ -18,7 +18,8 @@
       "group": "support", "count": "kind",
       "costs": {"evidence": 0, "evidence_unspecified": 10, "formal_checked": 0, "formal_unchecked": 25,
                 "formal_disputed": 45, "cited_claim": 0, "cited_quoted": 0, "cited_text": 5, "cited_full_text": 15, "cited": 20,
-                "consensus": 25, "argument_from_claims": 10, "argument": 30,
+                "consensus": 25, "argument_from_claims": 10, "argument_checked": 10, "argument": 30,
+                "argument_disputed": 45,
                 "expert_judgement": 45, "unstated": 70},
       "background_max": 3,
       "text": "Rests on {what}",
