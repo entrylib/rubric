@@ -63,6 +63,45 @@ class TestChecks(unittest.TestCase):
         both = rubric.score(doc(claim(support=[{"kind": "argument"}, {"kind": "simulation", "results": ["E1.R1"]}])))
         self.assertNotIn("support_kind", problems(both))                  # the strongest support counts
 
+    def test_interpretive_argument_costs_by_its_checks(self):
+        """§3.1 (0.11): an argument for an interpretive claim costs 10 checked, 30 unchecked, 45 disputed."""
+        arg = {"type": "interpretive", "support": [{"kind": "argument"}], "planning": "exploratory"}
+        for verification, cost in [("peer_checked", 10), ("agent_checked", 10), ("unchecked", 30), (None, 30),
+                                   ("disputed", 45)]:
+            with self.subTest(verification=verification):
+                extra = dict(arg, verification=verification) if verification else arg
+                self.assertEqual(problems(rubric.score(doc(claim(**extra))))["support_kind"], cost)
+        # another type argued from nothing pays 30 whatever its checks
+        r = rubric.score(doc(claim(type="descriptive", support=[{"kind": "argument"}], verification="peer_checked")))
+        self.assertEqual(problems(r)["support_kind"], 30)
+
+    def test_claims_with_no_planning(self):
+        """§3.2 (0.11): a formal claim, and an interpretive claim with no test or estimate, pay nothing for their
+        planning, whatever their file says of it; an interpretive claim tested under a plan is planned."""
+        for t in ("formal", "interpretive"):
+            for planning in ("exploratory", None):
+                with self.subTest(type=t, planning=planning):
+                    p = problems(rubric.score(doc(claim(type=t, planning=planning))))
+                    self.assertFalse({"exploratory_principal", "planning_unstated"} & set(p))
+        # a formal claim's plan costs nothing: no anchor, deviations or flags
+        r = rubric.score(doc(claim(type="formal", planning="confirmatory_with_deviations", planned_at_anchor="none",
+                                   test={"framework": "formal", "flags": ["code_changed_after_plan"]})))
+        self.assertFalse({"plan_anchor", "plan_deviations", "plan_flags"} & set(problems(r)))
+        # an interpretive claim with a test is planned, and its plan's problems cost as any claim's
+        r = rubric.score(doc(claim(type="interpretive", planned_at_anchor="none",
+                                   test={"framework": "qualitative", "flags": ["coded_before_plan"]})))
+        self.assertIn("plan_anchor", problems(r))
+        r = rubric.score(doc(claim(type="interpretive", planning="exploratory", test={"framework": "qualitative"})))
+        self.assertEqual(problems(r)["exploratory_principal"], 5)
+
+    def test_obtained_data_reused(self):
+        """§3.2 (0.11): the flag obtained_data_reused (lab record v0.26) costs as the other test flags."""
+        r = rubric.score(doc(claim(test={"flags": ["obtained_data_reused"]})))
+        self.assertEqual(problems(r)["plan_flags"], 5)
+        self.assertIn("obtained data reused", r["problems"][next(
+            p for p in r["claims"]["C1"]["problems"] if r["problems"][p]["check"] == "plan_flags")]["text"])
+        self.assertNotIn("plan_flags", problems(rubric.score(doc(claim(test={"flags": []})))))
+
     def test_exploratory_inference(self):
         r = rubric.score(doc(claim(type="causal", planning="exploratory")))
         self.assertEqual(problems(r)["exploratory_inference"], 15)
@@ -74,7 +113,7 @@ class TestChecks(unittest.TestCase):
 
     def test_exploratory_principal(self):
         """§3.2 (0.3): an exploratory principal claim of any type pays for being unplanned, less than an inference."""
-        for t in ("descriptive", "methodological", "interpretive"):
+        for t in ("descriptive", "methodological"):
             self.assertEqual(problems(rubric.score(doc(claim(type=t, planning="exploratory"))))
                              ["exploratory_principal"], 5, t)
         r = rubric.score(doc(claim(type="descriptive", planning="exploratory"), public_record=True))

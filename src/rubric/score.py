@@ -48,6 +48,7 @@ SUPPORT_WORDS = {"evidence": "evidence",
                  "cited_full_text": "cited work read in full, without the passage it rests on",
                  "cited_claim": "a cited claim published on EntryLib", "consensus": "consensus only",
                  "argument": "argument only", "expert_judgement": "expert judgement only",
+                 "argument_checked": "a checked interpretation", "argument_disputed": "a disputed interpretation",
                  "unstated": "no stated support"}
 TERM = re.compile(r"\[\[[^\]:]+:([^\]]*)\]\]")
 #: The global ID of a claim published on EntryLib, with or without its version (entrylib:2026.000014@v2#C3).
@@ -249,6 +250,10 @@ def _support_cost(c, by_id, evidence, doc, warrants=None):
                               for d in named)                                      # 0.10: a cited claim too
             # 0.10: from claims, an argument is enough only for a recommendation (RUBRIC §3.1)
             key = "argument_from_claims" if from_claims and c.get("type") == "methodological" else "argument"
+            if c.get("type") == "interpretive":                 # 0.11: an interpretation costs by its checks
+                v = c.get("verification")
+                key = ("argument_checked" if v in ("agent_checked", "peer_checked")
+                       else "argument_disputed" if v == "disputed" else "argument")
         elif kind in costs:
             key = kind
         else:
@@ -281,8 +286,17 @@ def _has_numbers(statement):
 PLANNED = ("confirmatory", "confirmatory_with_deviations", "planned_estimate")
 
 
+def no_planning(c):
+    """§3.2 (0.11): a claim that rests on something other than a plan, whatever its file's version says: a formal
+    claim (its proof), or an interpretive claim with no test and no estimate (its argument)."""
+    t = c.get("type")
+    return t == "formal" or (t == "interpretive" and not _dict(c.get("test")) and not _dict(c.get("estimate")))
+
+
 def _unplanned_cost(c, public_record):
     """What the claim would cost for being exploratory (§3.2): the most its plan's problems may cost."""
+    if no_planning(c):                                                                          # 0.11
+        return 0
     record = "with_public_record" if public_record else "without_public_record"
     if c.get("type") in INFERENTIAL:
         return CHECKS["exploratory_inference"]["costs"][record]
