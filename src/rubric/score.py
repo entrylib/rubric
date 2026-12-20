@@ -207,15 +207,17 @@ def _table_gives_error(table):
 
 
 def _monte_carlo_error(c, evidence):
-    """§3.1 (0.13): whether the claim cites observations of a stochastic simulation (its evidence lists `seeds`) none
-    of which gives its Monte Carlo error. False when it cites none the rubric can read: rows of a data artefact, or an
+    """§3.1 (0.13): whether the claim cites observations of a stochastic simulation (its evidence lists `seeds`, or from
+    0.14 gives `randomness: repetitions`) none of which gives its Monte Carlo error. From 0.14 evidence whose random
+    numbers only choose test cases (`randomness: test_cases`, claimset v0.51 as amended on 2026-12-20) is not read. False when it cites none the rubric can read: rows of a data artefact, or an
     observation its evidence does not hold."""
     seen = []
     for s in _list(c.get("support")):
         if not isinstance(s, dict) or s.get("kind") != "simulation" or not _cites_observations(s, evidence):
             continue
         e = _dict(_get(evidence, s.get("evidence")))
-        if not _list(e.get("seeds")):
+        randomness = e.get("randomness")                                                     # 0.14
+        if randomness == "test_cases" or not (_list(e.get("seeds")) or randomness == "repetitions"):
             continue
         cited = [r for r in _list(s.get("results")) if isinstance(r, str)]
         if not cited:                                                   # the evidence records only an estimate

@@ -457,6 +457,9 @@ class TestChecks(unittest.TestCase):
         self.assertEqual(cost(None, {"estimate": 0.4}), 3)              # only an estimate
         self.assertEqual(cost(["E1.R1"], bare, role="secondary"), 0)
         self.assertEqual(cost(["E1.R1"], dict(bare, seeds=[])), 0)      # no seeds: a deterministic model
+        self.assertEqual(cost(["E1.R1"], dict(bare, randomness="test_cases")), 0)          # 0.14: test cases only
+        self.assertEqual(cost(["E1.R1"], dict(bare, randomness="repetitions")), 3)
+        self.assertEqual(cost(["E1.R1"], dict(bare, seeds=[], randomness="repetitions")), 3)  # seeds not recorded
         self.assertEqual(cost(["A4#row=12"], bare), 0)                  # rows of a data artefact: not read
         self.assertEqual(cost(["E1.R9"], bare), 0)                      # an observation the evidence does not hold
         self.assertEqual(cost(None, bare), 0)                           # charged by support_kind instead
