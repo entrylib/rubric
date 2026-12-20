@@ -1,5 +1,5 @@
 {
-  "version": "0.12",
+  "version": "0.13",
   "bands": [
     {"name": "high", "label": "High", "min": 80},
     {"name": "medium", "label": "Medium", "min": 60},
@@ -24,6 +24,18 @@
       "background_max": 3,
       "text": "Rests on {what}",
       "fix": "Support the claim with evidence the claimset records, citing the result entries or table rows it reports, or have its proof checked; for cited work, read the work in full and quote the passage the claim rests on from a captured copy (claimset extension review)."
+    },
+    "simulation_test": {
+      "group": "support", "count": "kind",
+      "costs": {"frequentist": 5},
+      "text": "A significance test on simulated output, whose p-value the number of repetitions sets",
+      "fix": "Compare the methods by the difference and its Monte Carlo standard error against the smallest difference that matters, fixed in advance (test framework deterministic or equivalence), not by a significance test."
+    },
+    "no_monte_carlo_error": {
+      "group": "support", "count": "kind",
+      "costs": {"missing": 3},
+      "text": "Results of a stochastic simulation without their Monte Carlo error",
+      "fix": "Give each simulated estimate the claim cites its Monte Carlo standard error (an uncertainty of kind se) or an interval: in the result entry, or in a table column with field uncertainty.se, or interval.lower and interval.upper."
     },
     "exploratory_inference": {
       "group": "plan", "count": "kind",
