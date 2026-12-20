@@ -36,7 +36,7 @@ GROUPS = [g["name"] for g in RUBRIC["groups"]]
 
 EVIDENCE_KINDS = {"empirical_quant", "empirical_qual", "empirical_obs", "simulation", "demonstration"}
 OBSERVATION_KINDS = {"empirical_quant", "empirical_obs", "simulation"}       # evidence whose observations are cited
-SPECIFIC = re.compile(r"\.R\d+$|\.T\d+\.r\d+$|#row=")                  # a result entry, a table row, data rows
+SPECIFIC = re.compile(r"\.R\d+$|\.T\d+\.[rc]\d+$|#row=")     # a result entry, a table row or column (0.13), data rows
 STUDIED_ROLES = {"subject", "baseline"}
 INFERENTIAL = {"associational", "causal", "mechanistic", "predictive"}
 SUPPORT_WORDS = {"evidence": "evidence",
@@ -176,12 +176,72 @@ def _public_record(doc):
 
 
 def _cites_observations(s, evidence):
-    """Whether a support entry names the observations its claim reports (§3.1): a result entry, a table row or data
-    rows, or evidence that records no results or tables."""
+    """Whether a support entry names the observations its claim reports (§3.1): a result entry, a table row, from 0.13
+    a table column (claimset v0.51), or data rows, or evidence that records no results or tables."""
     if any(isinstance(r, str) and SPECIFIC.search(r) for r in _list(s.get("results"))):
         return True
     e = _dict(_get(evidence, s.get("evidence")))
     return bool(e) and not _list(e.get("results")) and not _list(e.get("tables"))
+
+
+ROW_OR_COLUMN = re.compile(r"^([^.#]+)\.(T\d+)(?:\.[rc]\d+)?$")
+RESULT = re.compile(r"^([^.#]+)\.(R\d+)$")
+
+
+def _gives_error(x):
+    """Whether a result entry, or evidence giving only an estimate, records its Monte Carlo error (§3.1, 0.13)."""
+    return bool(_dict(x).get("interval")) or bool(_dict(x).get("uncertainty"))
+
+
+def _table_gives_error(table):
+    """Whether a table has a column for an interval or an uncertainty (§3.1, 0.13): `field` `interval.*` or
+    `uncertainty.*` (claimset v0.51), or before v0.51 the reserved condition key `uncertainty`."""
+    for col in _list(_dict(table).get("columns")):
+        col = _dict(col)
+        field = col.get("field")
+        if isinstance(field, str) and field.startswith(("interval.", "uncertainty.")):
+            return True
+        if "uncertainty" in _dict(col.get("conditions")):
+            return True
+    return False
+
+
+def _monte_carlo_error(c, evidence):
+    """§3.1 (0.13): whether the claim cites observations of a stochastic simulation (its evidence lists `seeds`) none
+    of which gives its Monte Carlo error. False when it cites none the rubric can read: rows of a data artefact, or an
+    observation its evidence does not hold."""
+    seen = []
+    for s in _list(c.get("support")):
+        if not isinstance(s, dict) or s.get("kind") != "simulation" or not _cites_observations(s, evidence):
+            continue
+        e = _dict(_get(evidence, s.get("evidence")))
+        if not _list(e.get("seeds")):
+            continue
+        cited = [r for r in _list(s.get("results")) if isinstance(r, str)]
+        if not cited:                                                   # the evidence records only an estimate
+            seen.append(_gives_error(e))
+            continue
+        for r in cited:
+            m, n = RESULT.match(r), ROW_OR_COLUMN.match(r)
+            ev = _dict(_get(evidence, (m or n).group(1))) if (m or n) else {}
+            if m:
+                obs = [x for x in _list(ev.get("results")) if _dict(x).get("id") == m.group(2)]
+                gives = _gives_error(obs[0]) if obs else None
+            elif n:
+                obs = [x for x in _list(ev.get("tables")) if _dict(x).get("id") == n.group(2)]
+                gives = _table_gives_error(obs[0]) if obs else None
+            else:
+                gives = None
+            if gives is None:
+                return False
+            seen.append(gives)
+    return bool(seen) and not any(seen)
+
+
+def _simulated_only(c):
+    """§3.1 (0.13): whether every support entry of the claim that reports observations is `simulation`."""
+    kinds = [s.get("kind") for s in _list(c.get("support")) if isinstance(s, dict) and s.get("kind") in OBSERVATION_KINDS]
+    return bool(kinds) and all(k == "simulation" for k in kinds)
 
 
 def _review(x):
@@ -361,6 +421,11 @@ def _instances(doc, c, by_id, public_record, evidence, warned, warrants=None):
     if cost:
         out.append(("support_kind", cid, cost, [cid], {"what": SUPPORT_WORDS.get(key or "unstated"),
                                                         "cited": key in CITED_KEYS}))
+
+    if _dict(c.get("test")).get("framework") == "frequentist" and _simulated_only(c):            # 0.13
+        out.append(("simulation_test", cid, CHECKS["simulation_test"]["costs"]["frequentist"], [cid], {}))
+    if c.get("role") == "principal" and _monte_carlo_error(c, evidence):                         # 0.13
+        out.append(("no_monte_carlo_error", cid, CHECKS["no_monte_carlo_error"]["costs"]["missing"], [cid], {}))
 
     planning = c.get("planning")
     record = "; the lab record shows every run" if public_record else ""

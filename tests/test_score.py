@@ -414,7 +414,7 @@ class TestChecks(unittest.TestCase):
     def test_evidence_names_the_observations(self):
         """§3.1 (0.3): naming evidence without its observations costs 10; a result, a row or data rows cost nothing."""
         ev = {"id": "E1", "results": [{"id": "R1"}], "tables": [{"id": "T1"}]}
-        for results, cost in ((None, 10), (["E1.T1"], 10), (["E1.R1"], 0), (["E1.T1.r2"], 0), (["A4#row=12"], 0)):
+        for results, cost in ((None, 10), (["E1.T1"], 10), (["E1.R1"], 0), (["E1.T1.r2"], 0), (["E1.T1.c3"], 0), (["A4#row=12"], 0)):
             s = {"kind": "empirical_quant", "evidence": "E1", **({"results": results} if results else {})}
             d = doc(claim(support=[s]))
             d["evidence"] = [ev]
@@ -424,6 +424,54 @@ class TestChecks(unittest.TestCase):
         self.assertNotIn("support_kind", problems(rubric.score(d)))
         qual = doc(claim(support=[{"kind": "empirical_qual", "evidence": "E1"}]))
         self.assertNotIn("support_kind", problems(rubric.score(qual)))
+
+    def test_simulation_test(self):
+        """§3.1 (0.13): a significance test of a claim that reports only simulated observations costs 5."""
+        sim = {"kind": "simulation", "evidence": "E1", "results": ["E1.R1"]}
+        real = {"kind": "empirical_quant", "evidence": "E2", "results": ["E2.R1"]}
+        for framework, support, cost in (("frequentist", [sim], 5), ("deterministic", [sim], 0),
+                                          ("equivalence", [sim], 0), ("frequentist", [sim, real], 0),
+                                          ("frequentist", [real], 0),
+                                          ("frequentist", [sim, {"kind": "cited", "reference": "B1"}], 5)):
+            with self.subTest(framework=framework, support=[s["kind"] for s in support]):
+                c = claim(support=support, test={"framework": framework})
+                self.assertEqual(problems(rubric.score(doc(c))).get("simulation_test", 0), cost)
+        planned = doc(claim(plan="G1"))                         # a test written once, in plans (claimset v0.48)
+        planned["plans"] = [{"id": "G1", "test": {"framework": "frequentist"}}]
+        self.assertEqual(problems(rubric.score(planned))["simulation_test"], 5)
+        self.assertEqual(CHECKS["simulation_test"]["group"], "support")
+
+    def test_no_monte_carlo_error(self):
+        """§3.1 (0.13): a principal claim citing results of a stochastic simulation, none with its Monte Carlo error,
+        costs 3."""
+        def cost(results, evidence, role="principal"):
+            s = {"kind": "simulation", "evidence": "E1", **({"results": results} if results is not None else {})}
+            d = doc(claim(support=[s], role=role))
+            d["evidence"] = [dict({"id": "E1", "seeds": [2026]}, **evidence)]
+            return problems(rubric.score(d)).get("no_monte_carlo_error", 0)
+
+        bare = {"results": [{"id": "R1", "value": 0.1}], "tables": [{"id": "T1", "columns": ["D1"]}]}
+        self.assertEqual(cost(["E1.R1"], bare), 3)
+        self.assertEqual(cost(["E1.T1.r2"], bare), 3)
+        self.assertEqual(cost(["E1.T1.c1"], bare), 3)                  # columns (claimset v0.51)
+        self.assertEqual(cost(None, {"estimate": 0.4}), 3)              # only an estimate
+        self.assertEqual(cost(["E1.R1"], bare, role="secondary"), 0)
+        self.assertEqual(cost(["E1.R1"], dict(bare, seeds=[])), 0)      # no seeds: a deterministic model
+        self.assertEqual(cost(["A4#row=12"], bare), 0)                  # rows of a data artefact: not read
+        self.assertEqual(cost(["E1.R9"], bare), 0)                      # an observation the evidence does not hold
+        self.assertEqual(cost(None, bare), 0)                           # charged by support_kind instead
+        with_se = {"results": [{"id": "R1", "value": 0.1, "uncertainty": [{"kind": "se", "value": 0.01}]}]}
+        self.assertEqual(cost(["E1.R1"], with_se), 0)
+        with_interval = {"results": [{"id": "R1", "value": 0.1, "interval": {"lower": 0.08, "upper": 0.12}}]}
+        self.assertEqual(cost(["E1.R1"], with_interval), 0)
+        self.assertEqual(cost(None, {"estimate": 0.4, "uncertainty": [{"kind": "se", "value": 0.01}]}), 0)
+        se_column = {"tables": [{"id": "T1", "columns": ["D1", {"variable": "D1", "field": "uncertainty.se"}]}]}
+        self.assertEqual(cost(["E1.T1.r1"], se_column), 0)
+        old_column = {"tables": [{"id": "T1", "columns": ["D1", {"variable": "D1",
+                                                                 "conditions": {"uncertainty": "se"}}]}]}
+        self.assertEqual(cost(["E1.T1"], old_column), 0)                # before claimset v0.51
+        self.assertEqual(cost(["E1.R1", "E1.T1.r1"], dict(bare, tables=se_column["tables"])), 0)   # one gives it
+        self.assertEqual(CHECKS["no_monte_carlo_error"]["group"], "support")
 
     def test_an_argument_from_scored_claims(self):
         """§3.1 (0.3): an argument from claims the file scores costs 10; from nothing, or assumptions only, 30. From
