@@ -41,7 +41,7 @@ STUDIED_ROLES = {"subject", "baseline"}
 INFERENTIAL = {"associational", "causal", "mechanistic", "predictive"}
 SUPPORT_WORDS = {"evidence": "evidence",
                  "evidence_unspecified": "evidence named without the observations the claim reports",
-                 "argument_from_claims": "a recommendation argued from other claims",
+                 "argument_from_claims": "a recommendation or a design choice argued from other claims",
                  "formal_checked": "a checked proof", "formal_unchecked": "an unchecked proof",
                  "formal_disputed": "a disputed proof", "cited": "cited work only",
                  "cited_text": "cited work read in full, the passage given as text without a captured copy",
@@ -249,7 +249,9 @@ def _support_cost(c, by_id, evidence, doc, warrants=None):
             from_claims = any(by_id[d] and not is_assumption(by_id[d]) if d in by_id else is_cited_claim(d, doc)
                               for d in named)                                      # 0.10: a cited claim too
             # 0.10: from claims, an argument is enough only for a recommendation (RUBRIC §3.1)
-            key = "argument_from_claims" if from_claims and c.get("type") == "methodological" else "argument"
+            # 0.12: a design choice takes the same step from claims to what is done
+            key = ("argument_from_claims" if from_claims and c.get("type") in ("methodological", "prescriptive")
+                   else "argument")
             if c.get("type") == "interpretive":                 # 0.11: an interpretation costs by its checks
                 v = c.get("verification")
                 key = ("argument_checked" if v in ("agent_checked", "peer_checked")
@@ -288,9 +290,11 @@ PLANNED = ("confirmatory", "confirmatory_with_deviations", "planned_estimate")
 
 def no_planning(c):
     """§3.2 (0.11): a claim that rests on something other than a plan, whatever its file's version says: a formal
-    claim (its proof), or an interpretive claim with no test and no estimate (its argument)."""
+    claim (its proof), an interpretive claim with no test and no estimate (its argument), or from 0.12 a design choice
+    (a `prescriptive` claim, claimset v0.51 as amended on 2026-12-19), whose plan is its search (`review_search`)."""
     t = c.get("type")
-    return t == "formal" or (t == "interpretive" and not _dict(c.get("test")) and not _dict(c.get("estimate")))
+    return t in ("formal", "prescriptive") or (
+        t == "interpretive" and not _dict(c.get("test")) and not _dict(c.get("estimate")))
 
 
 def _unplanned_cost(c, public_record):
@@ -305,14 +309,16 @@ def _unplanned_cost(c, public_record):
     return 0
 
 
-def _review_search(doc, cid, public_record):
-    """§3.2 (0.5): a review's plan is its search: what its principal claims cost for the search the claimset records."""
+def _review_search(doc, cid, public_record, choice=False):
+    """§3.2 (0.5): a review's plan is its search: what its principal claims cost for the search the claimset records;
+    from 0.12 a design choice's too (`choice`)."""
     ch = CHECKS["review_search"]
     review = _review(study_of(doc))
     if not _list(review.get("searches")):
         record = "with_public_record" if public_record else "without_public_record"
         return [("review_search", cid, ch["costs"]["no_search"][record], [cid],
-                 {"what": "none is recorded; the claims were confirmed against works the authors knew"})]
+                 {"what": "none is recorded; the choice was made among works the authors knew" if choice else
+                  "none is recorded; the claims were confirmed against works the authors knew"})]
     parts, costs = [], []
     if not _dict(review.get("protocol")):
         parts.append("the searches follow no recorded protocol")
@@ -362,7 +368,13 @@ def _instances(doc, c, by_id, public_record, evidence, warned, warrants=None):
     a_type = ("An " if t[0] in "aeiou" else "A ") + t if isinstance(t, str) and t else "A"
     designed = planning == "exploratory" and public_record and isinstance(c.get("exploration"), dict)   # 0.9
     withheld_counted = False       # 0.10: an exploratory cost that already counts a lab record that is not public
-    if planning in (None, "exploratory") and not designed:
+    if t == "prescriptive":                                                                     # 0.12: its search
+        if c.get("role") == "principal":
+            limit = CHECKS["exploratory_principal"]["costs"]["with_public_record" if public_record
+                                                             else "without_public_record"]
+            out += _capped(_review_search(doc, cid, public_record, choice=True), limit)
+            withheld_counted = not public_record and not _list(_review(study_of(doc)).get("searches"))
+    elif planning in (None, "exploratory") and not designed:
         cost = _unplanned_cost(c, public_record)
         if cost and "review" in _dict(c.get("ext")) and t not in INFERENTIAL:
             out += _capped(_review_search(doc, cid, public_record), cost)
@@ -452,6 +464,8 @@ def _instances(doc, c, by_id, public_record, evidence, warned, warrants=None):
         if not (outside or cited or rests):
             out.append(("no_prior_work", cid, prior["unrelated"], [cid],
                         {"what": "it relates to none of the works the claimset cites"}))
+    if t == "prescriptive" and c.get("role") == "principal" and not _list(c.get("alternatives")):     # 0.12
+        out.append(("no_alternatives", cid, CHECKS["no_alternatives"]["costs"]["missing"], [cid], {}))
     if warned is not None:
         unsourced = not formal and ("W17", f"claims:{cid}.statement") in warned
     else:
