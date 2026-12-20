@@ -94,6 +94,60 @@ class TestChecks(unittest.TestCase):
         r = rubric.score(doc(claim(type="interpretive", planning="exploratory", test={"framework": "qualitative"})))
         self.assertEqual(problems(r)["exploratory_principal"], 5)
 
+    def choice(self, alternatives=True, searches=None, protocol=None, public_record=False, **extra):
+        """A principal design choice (claimset v0.51, type prescriptive), cited work its support."""
+        c = claim(type="prescriptive", planning=None, planned_at_anchor=None, test=None,
+                  support=[{"kind": "cited", "reference": "B1"}], **extra)
+        for k in ("planning", "planned_at_anchor", "test"):
+            c.pop(k)
+        if alternatives:
+            c["alternatives"] = [{"option": "squared error", "reason": "its minimiser is the mean"}]
+        d = doc(c, public_record=public_record)
+        block = {k: v for k, v in (("searches", searches), ("protocol", protocol)) if v}
+        if block:
+            d["paper"]["ext"] = {"review": block}
+        return problems(rubric.score(d))
+
+    def test_a_choice_pays_for_its_search_not_its_plan(self):
+        """§3.2 (0.12): a principal design choice pays review_search, with or without a review block, never
+        planning_unstated or exploratory_principal; a plan's problems cost it nothing."""
+        p = self.choice()
+        self.assertFalse({"planning_unstated", "exploratory_principal", "plan_anchor"} & set(p))
+        self.assertEqual(p["review_search"], 5)
+        self.assertEqual(self.choice(public_record=True)["review_search"], 3)
+        searches = [{"source": "Google Scholar", "query": "loss", "date": "2026-12-01", "results": 40}]
+        self.assertEqual(self.choice(searches=searches)["review_search"], 2)                  # no protocol
+        self.assertNotIn("review_search", self.choice(searches=searches, protocol={"sources": ["S"],
+                                                                                    "include": ["x"]}))
+        self.assertNotIn("review_search", self.choice(role="supporting"))                    # principal only
+        r = rubric.score(doc(claim(type="prescriptive", planning=None, support=[{"kind": "cited",
+                                                                                 "reference": "B1"}],
+                                   alternatives=[{"option": "a", "reason": "b"}])))
+        pid = next(i for i in r["claims"]["C1"]["problems"] if r["problems"][i]["check"] == "review_search")
+        self.assertIn("the choice was made among works the authors knew", r["problems"][pid]["text"])
+
+    def test_no_alternatives(self):
+        """§3.4 (0.12): a principal design choice that lists no alternatives costs 3."""
+        self.assertEqual(self.choice(alternatives=False)["no_alternatives"], 3)
+        self.assertNotIn("no_alternatives", self.choice())
+        self.assertNotIn("no_alternatives", self.choice(alternatives=False, role="supporting"))
+        self.assertNotIn("no_alternatives", problems(rubric.score(doc(claim(type="methodological")))))
+
+    def test_a_choice_argued_from_claims(self):
+        """§3.1 (0.12): an argument from claims costs a design choice 10, as a recommendation; other types 30."""
+        premise = claim("C2", role="supporting")
+        for t, cost in (("prescriptive", 10), ("methodological", 10), ("descriptive", 30)):
+            with self.subTest(type=t):
+                c = claim(type=t, support=[{"kind": "argument"}], depends_on=["C2"],
+                          alternatives=[{"option": "a", "reason": "b"}])
+                self.assertEqual(problems(rubric.score(doc(c, premise)))["support_kind"], cost)
+
+    def test_contested_by_costs_nothing(self):
+        """§3.5 (0.12, stated): the works a claim's contested_by lists cost nothing."""
+        plain = self.choice()
+        contested = self.choice(ext={"review": {"contested_by": [{"reference": "B1", "note": "Argues otherwise."}]}})
+        self.assertEqual(plain, contested)
+
     def test_obtained_data_reused(self):
         """§3.2 (0.11): the flag obtained_data_reused (lab record v0.26) costs as the other test flags."""
         r = rubric.score(doc(claim(test={"flags": ["obtained_data_reused"]})))
