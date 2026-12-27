@@ -167,6 +167,30 @@ def _deviation(lim):
         and EXPORTED_DEVIATION.match(lim["statement"]) is not None)
 
 
+def _from_v060(doc):
+    """Whether a file follows claimset v0.60 or later, whose `planning` is `confirmatory` or `exploratory` alone
+    (§3.2, 0.15). A file that states no version is read as an earlier one."""
+    m = re.fullmatch(r"(\d+)\.(\d+)", str(doc.get("schema_version") or ""))
+    return bool(m) and (int(m.group(1)), int(m.group(2))) >= (0, 60)
+
+
+def _deviated(doc, c):
+    """Whether a claim was tested with deviations from its plan (§3.2). A file of claimset v0.51 or earlier says so in
+    `planning`. One of v0.60 writes `confirmatory`, and the deviation is a limitation of category `deviation` that
+    affects the claim; a planned estimate is not charged, as before (its `planning` was `planned_estimate`)."""
+    if c.get("planning") == "confirmatory_with_deviations":
+        return True
+    return (_from_v060(doc) and c.get("planning") == "confirmatory" and not isinstance(c.get("estimate"), dict)
+            and any(lim.get("category") == "deviation" for lim in _limitations_of(doc, c)))
+
+
+def _scoped(c):
+    """Whether a claim states a scope (§3.3): an item in a list of it (claimset v0.60: `conditions`, `excludes`), or a
+    value under a key of it (earlier versions). A scope whose lists are all empty states nothing."""
+    scope = _dict(c.get("scope"))
+    return any(v not in (None, "", [], {}) for v in scope.values())
+
+
 def _public_record(doc):
     rid = _dict(study_of(doc).get("exploration")).get("lab_record")
     for a in _list(doc.get("artefacts")):
@@ -468,7 +492,7 @@ def _instances(doc, c, by_id, public_record, evidence, warned, warrants=None):
             how = "by a git push only" if anchor == "git_remote" else "by nothing"
             plan.append(("plan_anchor", cid, costs["git_remote" if anchor == "git_remote" else "none"], [cid],
                          {"how": how}))
-    if planning == "confirmatory_with_deviations":
+    if _deviated(doc, c):
         plan.append(("plan_deviations", cid, CHECKS["plan_deviations"]["costs"]["deviations"], [cid], {}))
     flags = [f for f in _list(_dict(c.get("test")).get("flags")) + _list(_dict(c.get("estimate")).get("flags"))
              + _list(_dict(_dict(c.get("ext")).get("qualitative")).get("test_flags"))                   # 0.10
@@ -516,7 +540,7 @@ def _instances(doc, c, by_id, public_record, evidence, warned, warrants=None):
         out.append(("verifiability_flags", cid, sum(repeated([ch["cost_each"]] * len(vflags))), [cid],
                     {"flags": ", ".join(f.replace("_", " ") for f in vflags)}))
 
-    if not formal and not _dict(c.get("scope")):
+    if not formal and not _scoped(c):
         out.append(("no_scope", cid, CHECKS["no_scope"]["costs"]["missing"], [cid], {}))
     prior = CHECKS["no_prior_work"]["costs"]
     if c.get("role") != "principal":

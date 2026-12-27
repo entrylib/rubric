@@ -581,6 +581,27 @@ class TestOnceAndEverywhere(unittest.TestCase):
         self.assertEqual(problems(rubric.score(doc(claim(**deviating), limitations=[other]))),
                          {"plan_deviations": 5, "limitation": 6})                          # not a deviation: both
 
+    def test_a_file_of_v060_says_a_deviation_by_its_limitation(self):
+        """§3.2, 0.15: claimset v0.60 writes `confirmatory` for a test with deviations; the limitation of category
+        `deviation` that affects the claim says so. A planned estimate is not charged, and an earlier file is read
+        by its `planning` alone."""
+        tested = {"type": "causal", "planning": "confirmatory", "test": {"framework": "deterministic"}}
+        partial = self.deviation(mitigation="partial")
+        v060 = dict(doc(claim(**tested), limitations=[partial]), schema_version="0.60")
+        self.assertEqual(problems(rubric.score(v060)), {"plan_deviations": 5})
+        self.assertEqual(problems(rubric.score(dict(v060, schema_version="0.51"))), {"limitation": 3})   # as it was
+        none = dict(doc(claim(**tested)), schema_version="0.60")
+        self.assertNotIn("plan_deviations", problems(rubric.score(none)))
+        estimated = {"type": "descriptive", "planning": "confirmatory", "estimate": {"estimands": {}}}
+        est = dict(doc(claim(**estimated), limitations=[partial]), schema_version="0.60")
+        self.assertNotIn("plan_deviations", problems(rubric.score(est)))
+
+    def test_a_scope_of_empty_lists_is_no_scope(self):
+        """§3.3, 0.15: claimset v0.60 writes a scope as two lists; with nothing in either, it states no scope."""
+        self.assertEqual(problems(rubric.score(doc(claim(scope={"conditions": [], "excludes": []}))))["no_scope"], 10)
+        self.assertNotIn("no_scope", problems(rubric.score(doc(claim(scope={"conditions": ["weekly data"]})))))
+        self.assertNotIn("no_scope", problems(rubric.score(doc(claim(scope={"excludes": ["D4"]})))))
+
     def test_a_deviation_is_within_the_cap_of_its_plan(self):
         """§3.2: a planned claim's deviations count with its plan, at most what the claim would cost unplanned."""
         lim = self.deviation(impact="could_reverse")

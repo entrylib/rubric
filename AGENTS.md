@@ -5,6 +5,7 @@
 - Every check needs a test: a case that triggers it with its cost, and one that does not.
 - Scores rest only on the published claimset file and what the site supplies to the scorer: for novelty, the claims it finds. The scorer still accepts the scores of the cited claims published on EntryLib that the site supplies (`cited`), but from 0.10 they change no cost: a cited claim is scored in its own entry. Nothing in the rubric reads the network or the portal's database.
 - The claimset format belongs to the `claimset` package; this repository reads published files and never reimplements their validation.
+- A change the rubric needs in the format is proposed in the claimset repository's `spec/NEXT.md`, with the study that prompted it, and released with a version of the format (its `AGENTS.md`, *Changing the format or the lab*). A wording check that cannot be decided from the file is advice of the `claimset` tool, not a cost here.
 - Standard library only; Python 3.10+. Before committing a change to Python code or to `src/rubric/rubric.json`, run `python3 -m unittest discover -s tests`; a change to text alone needs no test run.
 - Text is written for LLM readers as much as for people: plain, explicit, one meaning per term.
 
