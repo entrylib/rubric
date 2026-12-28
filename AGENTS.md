@@ -2,6 +2,7 @@
 
 - `RUBRIC.md` is normative. Change it first, then `src/rubric/rubric.json` and the scorer, then the tests.
 - Any change to a cost, band, check or rule is a new rubric version: raise `version` in `rubric.json`, the title of `RUBRIC.md` and `version` in `pyproject.toml`, and list the change under *Versions* in `RUBRIC.md`.
+- The package's version tracks its changes. Every pull request that changes the package (its Python or `rubric.json`) raises `version` in `pyproject.toml`: with the rubric's version when a cost, band, check or rule changes (rubric 0.15 is package 0.15.0), and the third number alone (0.15.0 to 0.15.1) for a fix that changes no score. Raise it from the version on `main` when you open the pull request, and again if another pull request raised it first. A change to text alone (README, this file) or to tests alone does not.
 - Every check needs a test: a case that triggers it with its cost, and one that does not.
 - Scores rest only on the published claimset file and what the site supplies to the scorer: for novelty, the claims it finds. The scorer still accepts the scores of the cited claims published on EntryLib that the site supplies (`cited`), but from 0.10 they change no cost: a cited claim is scored in its own entry. Nothing in the rubric reads the network or the portal's database.
 - The claimset format belongs to the `claimset` package; this repository reads published files and never reimplements their validation.
